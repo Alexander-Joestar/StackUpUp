@@ -64,8 +64,7 @@ Forge 1.12.2 的 `SlotItemHandler` 源码中：
 `min(slotLimit, itemLimit)` 收敛）；`getSlotStackLimit()` 的独立动态上限注入已按 T3 移出，槽位上限自然跟随 handler 侧真实来源。
 原先“在原值等于 64 时保持原值，否则与全局上限取较大值”的描述属 T3 前状态，与当前源码不符，不得再作为当前实现引用。
 
-`ForgeItemHandlerLimitMixin` 当前的显式目标只有 `ItemStackHandler` 与 `EntityEquipmentInvWrapper` 两个自洽类；`InvWrapper`、
-`SidedInvWrapper`、`CombinedInvWrapper`、`RangedWrapper` 已按 T3 移出注入（转发 wrapper 不是独立容量来源）。这是现状登记，不是对这些目标全部安全的结论。
+`ForgeItemHandlerLimitMixin` 当前只在可选 capacity early 配置中目标 `ItemStackHandler`；`EntityEquipmentInvWrapper` 由常驻 baseline early 的独立 `EntityEquipmentInventoryLimitMixin` 处理，并同时检查 wrapper 与实体。`InvWrapper`、`SidedInvWrapper`、`CombinedInvWrapper`、`RangedWrapper` 已按 T3 移出独立注入（转发 wrapper 不是独立容量来源）。这是现状登记，不是对这些目标全部安全的结论。
 
 AE2 相关内部槽类型和输出限制：项目代码尝试设置，第三方真实写入无源码不可判定。
 
@@ -113,9 +112,7 @@ remainder；这是它自身写入链的事实。不能把这个结论传播给�
 - `CombinedInvWrapper` 和 `RangedWrapper` 将查询和 `insertItem()` 转发给底层 handler。
 - `VanillaDoubleChestItemHandler` 按实际访问的箱体转发上限和写入。
 
-因此转发 wrapper 不应作为独立广告 patch 目标；应当先证明真实 delegate 的容量，再在 delegate 的真实写入面收敛。当前
-`ForgeItemHandlerLimitMixin` 和 `Ae2ItemHandlerInsertLimiter` 仍保留部分 wrapper 目标或信任项，这是待 T3/T10 处理的
-已知差距，不是完成证明。
+因此转发 wrapper 不应作为独立广告 patch 目标；应当先证明真实 delegate 的容量，再在 delegate 的真实写入面收敛。T3 已将四个转发 wrapper 移出 `ForgeItemHandlerLimitMixin`，T10 已将 `InvWrapper`/`SidedInvWrapper` 移出 AE2 工具类的 trusted 集合；当前 Mixin 目标与工具类的测试用途分别见本节及 CDR §3.5–§3.6。它们不是第三方写入安全的完成证明。
 
 ### 禁止写入后余量补偿
 
@@ -125,10 +122,7 @@ remainder；这是它自身写入链的事实。不能把这个结论传播给�
 2. handler 可能改写输入 stack 的表示，调用方无法从事后状态可靠推断落库量。
 3. 再次写入或回填会把吞物品问题变成复制物品问题，也可能重复执行模组副作用。
 
-`Ae2ItemHandlerInsertLimiter` 是现有 AE2 投喂点的调用侧限流器。其 `simulate=false` 分支把一次 offered stack
-分成多个分片，并在一次调用内循环进行多次真实 `handler.insertItem(..., false)`，按各分片的 remainder 累计 accepted 后生成最终
-remainder。这是当前存在的多次真实分片及其守恒风险，不等同于真实写入完成后的补偿。禁止的写入后补偿是：真实写入后重新计算余量、回填、重试或再次写入，以改变业务结果；当前分片实现也不能作为这种做法的设计先例。T10/T12
-必须明确审查并收敛它。未来守恒审计只能记录 `offered`、写入前后状态、remainder、handler 类名、slot 和调用点，不能修正结果。
+`Ae2ItemHandlerInsertLimiter` 仍保留分片与 remainder 累计逻辑，但只作为测试/探针直接调用的工具类；方案 A 已移除 AE2 热路径上的限流调用，`AppEngAdaptorItemHandlerMixin` 不再包裹 `insertItem`。因此分片行为不是当前生产投喂路径，也不能作为补偿设计先例或 AE2 写入安全证明。禁止的写入后补偿仍指真实写入后重算余量、回填、重试或再次写入以改变业务结果；当前没有生产运行时守恒审计器。守恒行为测试只能按真实调用观察，不修正结果。
 
 ## Coremod getter transformer 与 Mixin 分层
 
@@ -247,15 +241,9 @@ Markdown 规则，再合并 DSL 规则，即 `markdownRules + dslRules`。每个
 `StackContextResolver` 从 `ItemStack` 取得 registry id、namespace、metadata、物品类型和原版基线。昂贵或可选字段由
 `RuleField.contextProviders` 形成 provider plan，只采集当前快照需要的矿辞、material 或 creative tab；resolver 不按字段名另写分支。
 
-`StackContentKey` 是 ItemStack 到已解析上限的内容缓存键，固定只由 `(itemId, metadata)` 构成：`itemId` 使用 registry name，未注册物品
-（测试场景）回退到物品类名。它不持有 `ItemStack` 实例，也不把 `count` 或 `NBTTagCompound` 放进键；因此同一 item ID/metadata 的堆栈在
-count 或 NBT 变化时不会被重新分键或使这项内容缓存失效，而 metadata 变化会得到新键。快照/矿辞索引替换时，`RuleRuntime` 新建
-`StackLimitService`；服务 epoch 会清空内容缓存，服务引用校验也阻止旧快照值泄漏到新快照。
+`StackContentKey` 是 ItemStack 到已解析上限的内容缓存键，键为 `(item: Item 引用, metadata)`（`src/main/kotlin/io/alexjoest/stackupup/StackLimitHooks.kt:424-427`）。`Item` 与其父类 `IForgeRegistryEntry.Impl` 均未覆写 `equals`/`hashCode`，因此 Kotlin data class 对 `Item` 使用对象身份：不同 `Item` 实例不会共享键，未注册物品也按实例区分。它不持有 `ItemStack` 实例，也不把 `count` 或 `NBTTagCompound` 放进键；同一 `Item` 实例和 metadata 的堆栈在 count 或 NBT 变化时仍可复用该缓存。
 
-规则 matcher 的 `readFields()` 机械推导字段覆盖，`RuleContextRequirements` 再按策略裁剪缓存键材料：item/mod/type/meta/size 由固定
-身份分量承载，material/tab 才把字段值加入键，ORE 由 item ID+metadata 的稳定身份决定但会让服务避开零分配快路径。缓存键材料至多一个
-且不读 ORE 的快照使用 `StackLimitService` 的开放寻址 `FastResolvedCache`，命中不创建中间键对象；多字段或含 ORE 的快照使用
-`ConcurrentHashMap` 慢路径。
+这项内容键与 `StackLimitService` 的规则求值缓存是两层不同的键。规则 matcher 的 `readFields()` 机械推导字段覆盖，`RuleContextRequirements` 再按策略裁剪字段键材料：item/mod/type/meta/size 由该服务的固定身份分量承载，material/tab 是 `VALUE_CONTRIBUTED` 字段，其字段值由 `StackLimitService` 的 field key 承载；它们不属于 `StackContentKey`。ORE 由 item ID+metadata 的稳定身份决定，但会让服务避开零分配快路径。缓存键材料至多一个且不读 ORE 的快照使用 `StackLimitService` 的开放寻址 `FastResolvedCache`，命中不创建中间键对象；多字段或含 ORE 的快照使用 `ConcurrentHashMap` 慢路径。快照/矿辞索引替换时，`RuleRuntime` 新建 `StackLimitService`；服务 epoch 会清空内容缓存，服务引用校验也阻止旧快照值泄漏到新快照。
 
 单个 item 比较的字面量不含 `*` 时编译为 `ExactItemMatcher`，比较 item ID 并按需比较 `@整数` metadata；字面量含 `*` 时使用
 `ItemPatternMatcher`，`@*` 虽然语义上不约束 metadata，仍属于通用 pattern 分支。若快照恰好只有一条正向 `item = *` 规则且动作恰为
@@ -268,55 +256,27 @@ count 或 NBT 变化时不会被重新分键或使这项内容缓存失效，而
 
 ## 已知限制
 
-1. **容量目标尚未完成统一准入审计。** `ForgeItemHandlerLimitMixin` 当前只保留 `ItemStackHandler` 与 `EntityEquipmentInvWrapper`
-   两个自洽目标（转发 wrapper 已按 T3 移出）；`SlotItemHandlerMixin` 只剩 `getItemStackLimit()` 收敛注入，原 `Math.max` 分支已移除；
-   `Ae2ItemHandlerInsertLimiter` 仍是含按实现类型划分信任项的限幅工具类，但已不在 AE2 热路径上（仅供测试/探针直接使用），
-   其真实插入分支仍会把一次 `offered` 分成多片循环写入——这是该工具类自身的多次真实分片风险，不等同于写入后的补偿，
-   也不能替代 T2/T3/T10 的写入证据。
+1. **容量目标尚未完成统一准入审计。** `ForgeItemHandlerLimitMixin` 当前仅以 `ItemStackHandler` 为目标并登记在可选 capacity early 配置；`EntityEquipmentInvWrapper` 由常驻 baseline 的 `EntityEquipmentInventoryLimitMixin` 单独处理。四个转发 wrapper 已按 T3 移出独立注入；`SlotItemHandlerMixin` 只保留 `getItemStackLimit()` 收敛注入，原 `Math.max` 分支已移除。`Ae2ItemHandlerInsertLimiter` 仍保留限幅工具实现，但只供测试/探针直接调用，不在 AE2 热路径上；其分片行为不能替代 T2/T3/T10 的真实写入证据，也不代表当前生产投喂风险。
 2. **原版目标表的闭合范围有限。** `VanillaInventoryLimitMixin` 已改为编译期显式目标表（12 类，`VanillaInventoryTargets.TARGETS`，
    含登记护栏测试），但表内结论只覆盖这 12 类的写入路径；表外目标（`InventoryLargeChest`、`TileEntityBeacon`、`ContainerEnchantment`
    匿名子类等）的处置不能由该表外推，且本文不把该表写成已完成独立复核的安全登记。
 3. **第三方真实写入容量仍有 UNKNOWN。** 目标 Mod 的 Mixin 注册或我方目标类声明，不等于取得其真实 setter/handler 源码，也不证明容量守恒。仍须按第三方实际 write path 取证的登记目标包括 `appliedenergistics2`、`ae2`、`actuallyadditions`、`brandonscore`、`cyclopscore`、`enderio`、`ic2`（IC2 Classic 共用此 Mod ID）、`mantle`、`refinedstorage`、`storagenetwork`、`integrateddynamics`、`limelib`、`immersiveengineering`、`nuclearcraft`、`colossalchests`、`gregtech`、`techreborn`/`reborncore`、`mysticalagriculture` 和 `farmersdelight`。Mystical Agriculture 的 `TileEssenceReprocessor` 行附有本地 jar 的读侧字节码证据（`func_70299_a` 落盘前调用同一容量 getter 夹取），但仍无运行期验证。Farmer's Delight Legacy 已没有自己的 Mixin 配置，其容量只由结构化 transformer 的 literal 补丁承担，因此连 getter 目标清单都不再由本仓库的 Mixin 声明表达，第三方写入语义仍不可判定。IC2 Classic 的 `SlotBaseMixin` 是 ordinary safety config，不构成第三方 writer 实现证据。Tech Reborn 补丁仅尝试修改 RebornCore `Inventory#getInventoryStackLimit()`；AE2 内部槽与输出限制也只说明项目代码尝试设置，第三方真实写入仍按“无源码不可判定”处理（缺失依赖台账见 [T2a 登记表](agent/t2a-%E5%AE%B9%E9%87%8F%E7%AB%99%E7%82%B9%E7%99%BB%E8%AE%B0%E8%A1%A8.md) §5）。
 4. **区分现行 writer hook 与已移除的旧状态通道。** `resolveInventoryClampLimit` 仍由 `InventoryPlayerAddResourceMixin` 的 `canMergeStacks` 与 `addResource` 直接调用；`InventoryWriteLimitMixin` 仍在 baseline early 配置中调用 `resolveInventoryWriteLimit` 处理 `TileEntityLockableLoot#setInventorySlotContents`。T4a 移除的是旧 inventory-write 上下文状态通道，不是上述 resolver 或当前 Mixin。
 5. **非标准库存路径未闭合。** 完全绕过 vanilla `Slot`/`Container` 或 Forge 标准 handler 契约的自定义容器，需要独立取得真实写入证据；当前不因类名扩大容量。
-6. **运行时审计尚未落地。** 现有 wrapper 诊断测试若只运行未打 mixin 的 Forge 基线，不能证明 mixin 生效态的守恒，也不能替代
-   T12 的真实投喂报告。审计必须排除 `simulate=true`，并且只观察、不补偿。
-7. **DSL 其余诊断仍有边界。** `ItemLiteralSyntax` 已定型 `@整数`、`@*` 和多冒号 `ResourceLocation` path 语义；非法 `@` 写法
-   fail-fast，不能再把旧末段数字启发式当作当前语法。其他 DSL 错误的列级定位和更广泛的 tokenizer/AST 工作仍按规则示例中的测试覆盖边界处理。
-8. **本地化重载缺少真实基线。** 当前 `ProxyClient` 只在语言代码变化时调用 `RuleMessages.syncLanguage`；标准 F3+T
-   会重建语言资源，不能用某个局部 `LanguageMap` 调用或代码静态推断代替真实客户端 F3+T。T8.0 必须先记录同语言代码下资源重载前后的消息解析和注入结果。
-9. **重载错误的原子发布语义尚未闭合。** `RuleReloadPipeline` 可以返回带错误的报告，而当前协调器仍把返回快照交给发布路径；不能把“报告含错误时保留旧运行态”当作当前保证。
+6. **运行时容量守恒仍有验证缺口。** 只运行未打 mixin 的 Forge 基线 wrapper 诊断测试，不能证明 mixin 生效态的守恒或替代真实路径行为测试。T12 JSONL 守恒报告方案已归档，当前没有生产期运行时报告；任何未来审计都须排除 `simulate=true`，只观察、不补偿。
+7. **DSL 仍有未闭合的解析器/诊断范围。** `ItemLiteralSyntax` 已实现 `@整数`、`@*` 和多冒号 `ResourceLocation` path；`RangeConditionAst` 也已实现并由 parser 构造。两者在任务清单中仍为 `PARTIAL`、待独立复核；T7.1 两段式 tokenizer 与其他 DSL 错误的列级定位仍未实现。不能再把旧末段数字启发式或“RangeConditionAst 尚不存在”写成当前事实。
+8. **本地化重载缺少真实基线。** 当前 `ProxyClient` 只在语言代码变化时调用 `RuleMessages.syncLanguage`；标准 F3+T 会重建语言资源，不能用某个局部 `LanguageMap` 调用或代码静态推断代替真实客户端 F3+T。T8.0 仍需同语言代码下重载前后的消息解析和注入结果；进度以重构任务清单及 `t8.0-真实f3t基线记录.md` 为准。
+9. **重载错误不会发布带错误的快照。** `RuleRuntimeCoordinator.reload()` 在 `report.errors` 非空时记录报告并返回，不进入 `publishSuccessfulReload()`，因此保留原运行态；错误报告中可能含已编译规则，但不会将其作为新快照发布（`RuleRuntimeCoordinator.kt:34-53`）。
 10. **历史 broad dynamic ASM 层已移除；当前另有窄范围 getter transformer。** `DynamicCompatMethodProbe` 曾按当前类直接声明的方法名（含映射名）识别候选，`CompatibilityLimitPatch` 曾按目标方法名查找 `BIPUSH 64`；方法 descriptor 和该常量所在的真实写入/语义位置未闭合，且其 early path 曾有 `Consumer<ClassNode>` 与 lambda 的字节码禁用问题。当前 `InventoryStackLimitTransformer` 是 `StackUpUpCore` 在容量开关开启且无冲突时注册的窄 transformer，按结构处理声明容量 getter 的 `IInventory`/`IItemHandler`/`Slot` 实现者（含原版具体类、接口 default 方法与抽象基类的具体方法体，只排除配置托管类与本 Mod 包；方法级跳过 abstract/native/static 声明，见本文「Coremod getter transformer 与 Mixin 分层」）；Mixin 另有 early/baseline、ordinary late 和 optional capacity early/late 配置。两种形式的目标注册均不代替真实写入证据，必须逐路径取证。
-11. **规则主文件创建会改变 legacy fallback。** `RuleSourceLocator.resolveLoadOrder()` 只在 `main.su` 不存在时加入旧规则文件，而
-    `RuleReloadPipeline.loadDslRules()` 会在读取前创建缺失的 `main.su`；缺失的 `main.su` 被 pipeline 创建后，若旧
-    `stackupup-rules.su` 仍存在，下一次 reload 将不再满足 legacy fallback 条件，加载结果可能改变。该迁移语义尚未显式定型。
+11. **规则主文件创建会改变 legacy fallback。** `RuleSourceLocator.resolveLoadOrder()` 只在 `main.su` 不存在时加入旧规则文件，而 `RuleReloadPipeline.loadDslRules()` 会在读取前创建缺失的 `main.su`；缺失的 `main.su` 被 pipeline 创建后，若旧 `stackupup-rules.su` 仍存在，下一次 reload 将不再满足 legacy fallback 条件，加载结果可能改变。该迁移语义尚未显式定型。
 
-## 规划事项
+## 后续未闭合事项
 
-以下只引用 [重构任务清单](agent/%E9%87%8D%E6%9E%84%E4%BB%BB%E5%8A%A1%E6%B8%85%E5%8D%95.md) 的后续任务；本次文档更新没有执行它们的生产实现。
-**T13 未完成；T3 的 Forge handler 目标收敛已按决策记录 §3.5 实施（本轮只按源码更新了本文描述），T11 的原版目标表已在源码中落地但验收状态以任务清单为准；
-本文不把现有目标列表、诊断测试或 mixin 加载记录写成完成证明。**
+进度以 [重构任务清单](agent/%E9%87%8D%E6%9E%84%E4%BB%BB%E5%8A%A1%E6%B8%85%E5%8D%95.md) 为准；这里仅列仍有实际待办的范围。本次文档更新未执行生产实现。
 
-- **T2a / T2b + T11：容量准入与原版目标表。** 依据 Forge/vanilla 的查询与写入源码建立“自洽 / 断链 / 转发”登记，替换历史运行时
-  `== 64` 猜测；保留 `resolveInventoryClampLimit` 的两个直接业务调用点，并对 `InventoryLargeChest`、主动收紧的原版实现和匿名类单独取证，
-  登记时区分 `InventoryStackLimitTransformer` 的 IInventory getter 目标与 Mixin 的 owner/name/descriptor，并分别闭合真实写入语义。
-- **T3：Forge handler 目标收敛。** 重新审查 `ItemStackHandler`、各转发 wrapper、`EntityEquipmentInvWrapper` 与
-  `SlotItemHandler`；不把 wrapper 作为独立广告 patch，不把 Forge wrapper 的 remainder 事实改写成“必吞”，并分别闭合 Forge 与
-  vanilla entity 写入路径。
-- **T4a / T4b：清理状态通道。** 先处理 inventory-write 上下文的业务语义；`markResolvedItemLimit`/`consumeResolvedItemLimit`
-  必须等待缓存键和热路径方案验证，不得裸删。
-- **T10：AE2 投喂限流器重排。** 按 T2/T3 的写入证据重新评估信任项，区分当前多次真实分片与禁止的写入后补偿，再区分静态准入与
-  T12 运行时审计，不用类名替代行为证据。
-- **T12.1–T12.5：透明守恒审计。** 只包围项目主动发起的真实 `insertItem(..., false)`，排除模拟调用，输出包含 `simulate`、
-  `offered`、`before`、`after`、`remainder`、handler、slot 和调用点的机器可读报告；不回填、不重试、不补偿。
-- **T13.1 / T13.2：覆盖面收缩与受控回扩。** 依赖 T3、T11 和 T12.5 的闭合证据，记录收缩后的功能缺口；任何回扩都必须同时接管真实写入面，不能只扩大
-  GUI 或广告值。T13 未在当前实现中完成。
-- **T7.0–T7.3：DSL 解析的剩余收敛。** item literal grammar、非法 `@` fail-fast 与多冒号 path 语义已由 `ItemLiteralSyntax` 落地；剩余
-  tokenizer/AST 及其他错误的列级定位仍按规则示例中的已知限制推进，不得按冒号数量拒绝 1.12.2 合法 path。
-- **T8.0–T8.3：本地化生命周期。** 先用真实客户端执行 F3+T 建立基线，再决定自有译表、重新注入和聊天路径；
-  `LanguageMap.replaceWith` 或等价局部调用只能作为辅助验证。
-- **T9-R1–R3：MixinBooter 版本调研。** 只依据官方源码、构建元数据和可重放的编译/运行结果决定是否升级，不在调研阶段改依赖或
-  mixin。
+- **T2a / T2b + T11：容量准入与原版目标表。** 登记表和编译期目标表已落地，仍为 `PARTIAL`、等待独立复核；第三方真实写入语义继续按证据逐目标确认。保留 `resolveInventoryClampLimit` 的两个直接业务调用点。
+- **T13：覆盖面收缩与受控回扩。** 当前 `BLOCKED`；任何回扩必须同时接管真实写入面，不能只扩大 GUI 或广告值。T12 的 JSONL 审计方案已归档，不是 T13 的运行时门。
+- **T7：DSL 解析与诊断。** `ItemLiteralSyntax` 和 `RangeConditionAst` 已在源码实现；任务清单仍将 T7.0、T7.2、T7.3 标为 `PARTIAL`（待复核），T7.1 两段式 tokenizer 尚未实现；其他错误的列级定位仍有缺口。
+- **T8：本地化生命周期。** T8.0 真实客户端 F3+T 基线仍为 `PARTIAL`，T8.2 重载重新注入仍 `BLOCKED`；局部 `LanguageMap.replaceWith` 调用不能替代真实 F3+T。
 
-规划中的容量决策理由和风险取舍以 [兼容决策记录](agent/compatibility-decision-record.md) 为准；新增目标必须回到任务清单的源码证据、remainder
-守恒和“无源码不可判定”约束。
+T3/T4a/T4b/T10 的实现与决策已分别记在 CDR；不再列作待办。容量准入决策和风险取舍以 [兼容决策记录](agent/compatibility-decision-record.md) 为准。

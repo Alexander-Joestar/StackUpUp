@@ -170,9 +170,9 @@ mod = your_mod_id* -> 256
 `minecraft:wool:*` 是 path 含 `*` 通配的 item ID pattern（匹配 `minecraft:wool:...` 开头的 ID），
 不是 `minecraft:wool` 加任意 meta，也不会被编译成永不命中的整串精确匹配。
 
-规则求值的 `StackContentKey` 只依赖 `(itemId, metadata)`：`ItemStack.count` 与 `NBTTagCompound` 都不是缓存键字段。
-因此同一 item ID/metadata 的堆栈在数量或 NBT 改变时仍可复用内容缓存，不会因为这两类变化逐项失效；metadata 改变则使用新键。
-规则快照或矿辞索引替换时会整体换用新的解析服务并清空对应缓存。
+`StackContentKey` 的键是 `(Item 引用, metadata)`，不是 `(itemId, metadata)`。`Item` 及其父类 `IForgeRegistryEntry.Impl` 未覆写 `equals`/`hashCode`，所以这里按 `Item` 实例身份区分；即使物品未注册，不同 `Item` 实例也不会共享缓存项。`ItemStack.count` 与 `NBTTagCompound` 不在该内容键中，因此同一 `Item` 实例、同一 metadata 的堆栈在数量或 NBT 改变时仍可复用内容缓存。
+
+该内容键与 `StackLimitService` 的规则求值缓存分开：`MATERIAL`/`TAB` 是 `VALUE_CONTRIBUTED` 字段，按规则需要时由 `StackLimitService` 的字段键承载其值，不属于 `StackContentKey`。规则快照或矿辞索引替换时会整体换用新的解析服务并清空对应缓存。
 
 **引号**可以包住 item 字面量或字段值：引号只改变词法边界，不改变值。引号内的空白和运算符符号按
 字面量内容处理，引号本身不进入值：
@@ -332,12 +332,10 @@ reload。直接编辑规则文件、修改 `.su` 或修改配置目录中的 `.s
 - state reload：`state set` 改变值时，只有在任一 gate 求值结果实际变化时才触发自动 reload；重复写入相同值、写入未被
   gate 引用的状态或 gate 结果不变时不触发 reload 的行为。
 
-### 后续任务（不是当前实现）
+### 剩余解析器任务与验证边界
 
-以下内容只作为后续解析器/诊断任务的边界记录，不能用于判断当前版本已经支持：
+以下列出尚未实现的解析器/诊断范围；T7.2 字面量语法与 T7.3 范围 AST 已在源码中实现，但任务清单仍标记为 `PARTIAL`，等待独立复核，不在此宣称验收通过。
 
-- T7.1 的两段式 tokenizer 仍未实现：尚未先按 `->` 分出条件侧与动作侧，再分别使用条件字面量模式和动作表达式模式；`+`、`-`、
-  `*`、`/` 的条件/动作边界（条件侧字面量字符、动作侧运算符）仍未实现。当前文中的动作和 gate 示例只描述现有实现，
-  不代表 T7.1 已完成。DSL 字面量引号词法已由 T7.2 实现，不属于本项缺口。
-- 其余 DSL 错误的列级定位仍待实现；当前只有 item 字面量错误（非法 `@` meta、引号问题）带列号。
-- 增加专用 `RangeConditionAst` 并重新定义比较链的 AST 产出；当前范围链只是由现有比较条件组合得到。
+- T7.1 的两段式 tokenizer 尚未实现：当前 tokenizer 未先按 `->` 分出条件侧与动作侧，再分别使用条件字面量模式和动作表达式模式；`+`、`-`、`*`、`/` 的词法边界仍由当前单趟 tokenizer 处理。本文示例描述现行语法，不代表 T7.1 已完成。
+- 其他 DSL 错误的列级定位仍未实现；当前只有 item 字面量错误（非法 `@` meta、引号问题）带列号。
+- T7.2 的 `ItemLiteralSyntax` 与 T7.3 的 `RangeConditionAst` 均已存在；`DslParser.parseChainedComparison` 会构造范围 AST。相应源码与测试可定位，但独立复核状态以 `docs/agent/重构任务清单.md` 为准。

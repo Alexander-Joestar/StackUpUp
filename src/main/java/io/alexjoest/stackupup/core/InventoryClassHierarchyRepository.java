@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Reads class hierarchy metadata without resolving or initializing target classes. */
 final class InventoryClassHierarchyRepository {
@@ -17,6 +18,7 @@ final class InventoryClassHierarchyRepository {
     private static final String ITEM_HANDLER_INTERFACE = "net/minecraftforge/items/IItemHandler";
     private static final String SLOT_CLASS = "net/minecraft/inventory/Slot";
     private final MetadataSource source;
+    private final ConcurrentHashMap<String, ClassMetadata> metadataCache = new ConcurrentHashMap<>();
 
     InventoryClassHierarchyRepository() {
         this(new ClassLoaderMetadataSource(InventoryClassHierarchyRepository.class.getClassLoader()));
@@ -93,6 +95,14 @@ final class InventoryClassHierarchyRepository {
     }
 
     private ClassMetadata read(String internalName) {
+        if (internalName == null) {
+            return readUncached(null);
+        }
+        // Traversal names are already mapped; key before the source unmaps them to keep one canonical namespace.
+        return metadataCache.computeIfAbsent(internalName, this::readUncached);
+    }
+
+    private ClassMetadata readUncached(String internalName) {
         byte[] bytes;
         try {
             bytes = source.read(internalName);

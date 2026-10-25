@@ -50,9 +50,9 @@
 | SlotItemHandlerMixin.getItemStackLimit | net.minecraftforge.items.SlotItemHandler | `getItemStackLimit(Lnet/minecraft/item/ItemStack;)I` | 广告值经 handler 侧 `insertItem(..., true)` simulate 求得（:118-134），再由 `resolveItemHandlerSlotLimit` 按 `min(slotLimit, itemLimit)` 收敛 | 自洽（基于真实 simulate 结果，与写入面同源）。**T3 §3.5：保留**；旧 `Math.max(original, dynamic)` 分支已不存在，当前实现只经 `resolveItemHandlerSlotLimit` 按 `min(slotLimit, itemLimit)` 收敛（决策记录 §2） | src/main/java/.../mixin/early/SlotItemHandlerMixin.java:26-39；`.../net/minecraftforge/items/SlotItemHandler.java:118-134`；src/main/kotlin/io/alexjoest/stackupup/StackLimitHooks.kt:372-387 | — |
 | ContainerMixin | net.minecraft.inventory.Container | `mergeItemStack(Lnet/minecraft/item/ItemStack;IIZ)Z` 内 `Slot.getSlotStackLimit()I` 调用 | 合并写入前置：wrap 取 `min(declaredSlotLimit, inventory.getInventoryStackLimit())` 后经 `resolveDynamicSlotLimit` 收紧；merge 写入上界 `maxSize = min(slot.getSlotStackLimit(), stack.getMaxStackSize())`，随后 `setCount`/`shrink` 落库 | 自洽（merge 写入上界与广告同源，夹取后 ≤ 真实库存上限） | src/main/java/.../mixin/early/ContainerMixin.java:14-26；src/main/kotlin/io/alexjoest/stackupup/ContainerInsertHooks.kt:8-13；`.../net/minecraft/inventory/Container.java:610`（mergeItemStack）、`:644-655`（maxSize 与 setCount/shrink）、`:700-706`（空槽 putStack 路径） | — |
 
-### 2.3 `ForgeItemHandlerLimitMixin`（`getSlotLimit(I)I`，T3 收敛后 2 个 Forge 类，原 6 类）
+### 2.3 Forge handler targets（T3 收敛后两条独立 Mixin lane）
 
-站点：`ForgeItemHandlerLimitMixin.stackupup$replaceCompatibilityLimit`（src/main/java/.../mixin/early/ForgeItemHandlerLimitMixin.java:43-46，`@Mixin` 列表 :33-39）。T3 收敛（决策记录 §3.5）后目标集合为 2 个自洽类（ItemStackHandler、EntityEquipmentInvWrapper）；四个转发 wrapper 已移出注入（下行标注）。`:45` 的 `original == 64` 值检查是目标类的取值语义（装甲槽 1 必须保持），不再是「该目标是否可 patch」的准入判据（§3.5）；§6 规则 7 的哨兵行号已按 T11/T3 后状态刷新，见 §9.3。
+历史 T3 记录的站点名为 `ForgeItemHandlerLimitMixin.stackupup$replaceCompatibilityLimit`。当前 hook 分为两个独立 mixin 站点：`ForgeItemHandlerLimitMixin` 只目标 `ItemStackHandler#getSlotLimit(I)I`（可选 capacity early，`ForgeItemHandlerLimitMixin.java:9-15`）；`EntityEquipmentInvWrapper#getSlotLimit(I)I` 由 baseline `EntityEquipmentInventoryLimitMixin` 处理，并同时判断 wrapper 与实体（`EntityEquipmentInventoryLimitMixin.java:12-21`）。四个转发 wrapper 保留为写入路径的历史登记，不是当前注入目标。历史审计中记录的 `original == 64` 比较不是当前目标准入判据；当前目标和策略分别见上方的 mixin 登记及 `InventoryStackLimitHook` 源码。
 
 | 目标类 | 写入路径 | 分类 | 证据（file:line） |
 | --- | --- | --- | --- |
@@ -147,10 +147,10 @@ late 目标 **当前 16 个模组** jar 均缺失（文件名/版本未登记，
 1. **未登记目标失败而非警告**：任何现行 early/late mixin 中新增/改动的目标，若不在本登记表 §2/§3 内，登记护栏测试必须失败（Fail Fast），不得静默继续（T2a 目标见 docs/agent/重构任务清单.md「DAG」T2a 节点；失败机制落地由 T2b+T11 执行）。历史 §4 动态 ASM 目标不再参与当前登记双向校验。
 2. **登记表与实现双向一致**：表内目标必须有对应实现证据（file:line）；实现中存在但表内缺失 = 未登记目标 = 失败。
 3. **descriptor 必须完整**：重载方法必须写完整 descriptor（如 `getInventoryStackLimit()I` vs `getInventoryStackLimit(I)I`、`getItemStackLimit()I` vs `getItemStackLimit(Lnet/minecraft/item/ItemStack;)I`），缺失 descriptor 的目标不得进入构建。
-4. **三分类判定更新**：目标分类变更必须附写入路径源码证据；`无源码不可判定` 条目只能因补齐对应 jar/源码或运行时证据（T12.5 报告）升级，不得按类名/注释补结论。
-5. **历史动态层边界（已删除）**：历史 `DynamicCompatMethodProbe` 只按方法名探测，无法按 descriptor 区分重载；该缺口保留作删除前审计证据。当前不保留广泛动态 replacement profile/probe/skip 机制；coremod 另有开关控制的窄 `InventoryStackLimitTransformer`，其目标仅为 IInventory getter（§9.5）。新增兼容目标仍必须显式登记完整 descriptor；不得恢复隐式 probe/skip 机制。
-6. **守恒底线**：自洽站点在模拟抬高状态下必须满足 `storedDelta + remainderCount == inserted`（只读审计公式，不是写入后补偿算法）；真实写入后禁止重算余量、回填、重试、补偿。
-7. **`== 64` 哨兵待替换**：§2.1/§2.2/§2.3 及 8 个 late mixin 中现存的 `original == 64` 判据（VanillaInventoryLimitMixin.java:47、ForgeItemHandlerLimitMixin.java:31、SlotItemHandlerMixin.java:26；late 侧 AppEngInternalInventory/AppEngInternalAEInventory/BrandonsCoreInventoryLimit/EnderIOMachineInventoryLimit/EnderIOSlottedInventoryLimit/IEInventoryHandler/IEMachineSlotLimit/SimpleInventory 八个 mixin）是本表要取代的准入判据；本表登记完成即不得再以哨兵作为「该目标是否可 patch」的依据。
+4. **三分类判定更新**：目标分类变更必须附写入路径源码或可重复行为证据；`无源码不可判定` 条目只能在补齐对应版本 jar/源码或可重复行为证据后升级，不得按类名/注释补结论。T12 方案 A 已归档，不再生成 T12.5 JSONL 守恒报告。
+5. **历史动态层边界（已删除）**：历史 `DynamicCompatMethodProbe` 只按方法名探测，无法按 descriptor 区分重载；该缺口保留作删除前审计证据。当前不保留广泛动态 replacement profile/probe/skip 机制；coremod 另有开关控制的窄 `InventoryStackLimitTransformer`，按结构处理声明容量 getter 的 `IInventory`、`IItemHandler`、`Slot` 实现者（包含原版具体类、接口 default 方法与抽象基类的具体方法体，方法级跳过 abstract/native/static；§9.5）。新增兼容目标仍必须显式登记完整 descriptor；不得恢复隐式 probe/skip 机制。
+6. **守恒底线**：自洽站点的真实写入测试必须满足 `storedDelta + remainderCount == offered`（只读审计/行为断言，不是写入后补偿算法）；模拟调用不构成落库证据，真实写入后禁止重算余量、回填、重试、补偿。
+7. **`== 64` 目标哨兵已移除；剩余比较按各自语义使用**：`VanillaInventoryLimitMixin` 改用编译期目标表，不再用 `original == 64` 判断目标准入（t2b §5）。窄 getter transformer 只在匹配到的字节码字面量确为 64 时插入 hook；`InventoryStackLimitHook` 的调用时检查与 AE2 两个内部库存构造器保留非默认原值的比较不是目标准入哨兵，不应混为一谈。
 8. **例外**：非容量站点（§2.4 的 usePickedItemLimit、§3 的 AppEngAdaptorItemHandlerMixin〔方案 A 后已无注入，仅保留类入口〕、§2.6）不受规则 1 约束，但须在表中注明性质。
 
 ## 7. 新增目标自检清单

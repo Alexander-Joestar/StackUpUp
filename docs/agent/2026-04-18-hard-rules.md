@@ -9,23 +9,23 @@
 ## Mixin early path：纯 Java 与注入边界
 **当前实现**
 
-- `StackUpUpCore` 是 Forge coremod 入口，但 `getASMTransformerClass()` 返回空数组；它只负责 coremod 生命周期和冲突状态，不执行兼容性字节码改写。
-- `StackUpUpMixinConnector` 通过 Sponge Mixin `IMixinConnector` 注册 early 配置及按模组和开关选择的 late 配置；当前兼容注入由显式 Mixin 完成。
-- early/late Mixin 类分别位于 `src/main/java/.../mixin/early/` 与 `src/main/java/.../mixin/late/`，目标由 Mixin 配置 JSON 和 `@Mixin` 声明确定，不通过未知类扫描推断目标。
+- `StackUpUpCore` 是 Forge coremod 入口；无冲突且 `compat.inventoryExpansion.enabled` 开启时，`getASMTransformerClass()` 注册窄范围 `InventoryStackLimitTransformer`，关闭时不注册。该 transformer 仅按结构命中声明容量 getter 的 `IInventory`、`IItemHandler`、`Slot` 实现者，不是旧的广泛 dynamic ASM replacement layer。
+- `StackUpUpMixinConnector` 通过 Sponge Mixin `IMixinConnector` 注册 early 配置及按模组和启动开关选择的 late 配置；兼容路径由显式 Mixin 与上述窄 getter transformer 组成，各自职责不可混写。
+- early/late Mixin 类分别位于 `src/main/java/.../mixin/early/` 与 `src/main/java/.../mixin/late/`，Mixin 目标由 JSON、模块表与 `@Mixin` 声明确定；窄 getter transformer 另按结构条件命中，不使用历史固定跳过表。
 - 当前不存在 `MixinConfigValidator`；配置装载边界是 connector、模块表和 Mixin 配置本身，不能把已删除 validator 描述成当前校验入口。
 
 **门槛**
 
 - `src/main/java/.../mixin/` 的兼容性 Mixin handler 必须保持纯 Java：不得引入 `kotlin.collections`、`kotlin.sequences`、`kotlin.text`、`kotlin.io`、`kotlin.ranges` 及 Kotlin 函数运行时，不得使用 lambda、方法引用、`use {}` 或会生成 `WhenMappings`/`NoWhenBranchMatchedException` 的 `enum + when`；用显式循环、JDK 集合和朴素条件。
 - 目标方法签名必须由源码或字节码确认；重载注入必须用完整 descriptor。仅凭类名、接口关系、方法名或字节码中的 `64` 不能证明真实写入容量或目标语义位置。
-- 能由 Mixin 表达的返回值修改、表达式结果修改或原调用包裹必须使用相应 Mixin 注入；当前兼容性注入不保留窄范围 ASM、dynamic ASM 或 `FixedCompatTargets` 路径。
+- 能由 Mixin 表达的返回值修改、表达式结果修改或原调用包裹必须使用相应 Mixin 注入；唯一现行 ASM 例外是上述受开关控制的窄 getter transformer。不得恢复广泛 dynamic ASM 或 `FixedCompatTargets` 路径。
 - 每次修改 early Mixin、late Mixin 或 connector 后，按改动范围检查对应 Mixin 配置、源码护栏和 `MixinBooterIntegrationTest`；未执行的运行验证不得记为通过。
 
 **历史机制（已删除，以下不是当前规则）**
 
-- 旧版本曾使用 dynamic ASM 链路（包括 `DynamicCompatTransformer`、`CompatibilityLimitPatch`、`DynamicCompatMethodProbe`、`ClassHierarchyRepository`、`FixedCompatTargets` 等类）按类层级、方法名或字节码模式推断兼容目标；`MixinConfigValidator` 也曾作为配置校验概念出现。
-- 这些机制已从当前源码删除，不能作为当前数据源、跳过表、测试目标或扩展入口；`FixedCompatTargets` 也不再是当前 Mixin 目标登记或避让表。保留其历史安全教训：方法名或 `BIPUSH 64` 命中不能替代完整 descriptor、常量语义位置和真实写入路径证据。
-- 因此不再维护 dynamic ASM 的 early path、窄 ASM 补丁、固定目标表、probe/classifier/patch planner 或对应 bytecode test；当前新增兼容目标必须进入明确的 early/late Mixin 配置并核对实际写入路径。
+- 旧版本曾使用广泛 dynamic ASM 链路（包括 `DynamicCompatTransformer`、`CompatibilityLimitPatch`、`DynamicCompatMethodProbe`、`ClassHierarchyRepository`、`FixedCompatTargets` 等类）按类层级、方法名或字节码模式推断兼容目标；`MixinConfigValidator` 也曾作为配置校验概念出现。
+- 这些广泛机制已从当前源码删除，不能作为当前数据源、跳过表、测试目标或扩展入口；`FixedCompatTargets` 也不再是当前 Mixin 目标登记或避让表。保留其历史安全教训：方法名或 `BIPUSH 64` 命中不能替代完整 descriptor、常量语义位置和真实写入路径证据。现行窄 `InventoryStackLimitTransformer` 是单独登记的结构化 getter lane，不是旧链路恢复。
+- 不再维护旧 dynamic ASM 的 early path、广泛 replacement profile、固定目标表、probe/classifier/patch planner 或对应 bytecode test。明确目标的兼容逻辑进入相应 early/late Mixin；改动窄 getter lane 必须遵守现有 transformer 的结构条件、配置开关和写入证据要求。
 
 ## Mixin 目标与容量安全边界
 
@@ -49,7 +49,7 @@
 
 **已知限制**
 
-- `ForgeItemHandlerLimitMixin` 当前只改写 `ItemStackHandler`/`EntityEquipmentInvWrapper` 两个自洽目标的 `getSlotLimit`（T3 收敛，决策记录 §3.5），但这两个目标仍存在未闭合组合：`WrapperCapacityDiagnosticTest` 直接构造 wrapper/backing inventory fixture，仅覆盖该调用路径，未覆盖 early Mixin 应用后的组合路径；因此 wrapper、early Mixin 与 backing inventory 组合的安全性尚未验证，不能据此记为容量守恒通过。
+- 当前 `ForgeItemHandlerLimitMixin` 仅在可选 capacity early 配置中改写 `ItemStackHandler#getSlotLimit`；`EntityEquipmentInvWrapper#getSlotLimit` 由 baseline early 的 `EntityEquipmentInventoryLimitMixin` 单独处理（CDR §2）。`WrapperCapacityDiagnosticTest` 直接构造 wrapper/backing inventory fixture，仅覆盖该调用路径，未覆盖这两条 mixin 实际应用后的组合路径；不能据此记为容量守恒通过。
 - `Ae2ItemHandlerInsertLimiter.insertCapped` 在未知 handler 分支对模拟/真实插入分片，并重建返回 remainder；方案 A（决策记录 §3.8）后 `AppEngAdaptorItemHandlerMixin` 已不含任何注入、`insertCapped` 不再处于生产热路径，仅由测试护栏直接调用。这不改变“不新增或扩展 remainder-system”的门槛，也不构成通用安全证明；在独立审计完成前必须标为已知限制。
 
 ## ResourceLocation、DSL 字面量与资源重载

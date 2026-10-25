@@ -20,6 +20,7 @@ import java.util.ArrayList;
 public final class InventoryExpansionStartupConfig {
     static final String CONFIG_FILE_NAME = "stackupup.cfg";
     private static final boolean DEFAULT_ENABLED = true;
+    private static final int DEFAULT_CRAFTING_SLOT_LIMIT = 64;
     private static volatile StartupPolicy startupPolicy;
 
     private InventoryExpansionStartupConfig() {
@@ -49,11 +50,12 @@ public final class InventoryExpansionStartupConfig {
 
     public static StartupPolicy load(File configFile) {
         if (!configFile.isFile()) {
-            return new StartupPolicy(DEFAULT_ENABLED, Collections.<String>emptyList());
+            return new StartupPolicy(DEFAULT_ENABLED, DEFAULT_CRAFTING_SLOT_LIMIT, Collections.<String>emptyList());
         }
         Deque<String> categories = new ArrayDeque<>();
         boolean enabled = DEFAULT_ENABLED;
         boolean enabledSeen = false;
+        int craftingSlotLimit = DEFAULT_CRAFTING_SLOT_LIMIT;
         List<String> modIds = new ArrayList<>();
         boolean modIdsSeen = false;
         boolean readingModIds = false;
@@ -90,6 +92,19 @@ public final class InventoryExpansionStartupConfig {
                     enabled = Boolean.parseBoolean(setting);
                     enabledSeen = true;
                 } else if (categories.size() == 2
+                    && "vanilla".equals(categories.peek())
+                    && "compat".equals(categories.toArray(new String[0])[1])
+                    && lower.startsWith("i:craftingslotlimit=")) {
+                    String setting = lower.substring("i:craftingslotlimit=".length());
+                    try {
+                        craftingSlotLimit = Integer.parseInt(setting);
+                    } catch (NumberFormatException e) {
+                        throw new IllegalStateException("Invalid vanilla crafting slot limit in " + configFile + ": " + setting, e);
+                    }
+                    if (craftingSlotLimit < 0) {
+                        throw new IllegalStateException("Invalid vanilla crafting slot limit in " + configFile + ": " + setting);
+                    }
+                } else if (categories.size() == 2
                     && "inventorystacklimitblacklist".equals(categories.peek())
                     && "compat".equals(categories.toArray(new String[0])[1])
                     && lower.startsWith("s:modids")) {
@@ -106,7 +121,7 @@ public final class InventoryExpansionStartupConfig {
         } catch (IOException e) {
             throw new IllegalStateException("Unable to read inventory expansion startup config " + configFile, e);
         }
-        return new StartupPolicy(enabledSeen ? enabled : DEFAULT_ENABLED, modIds);
+        return new StartupPolicy(enabledSeen ? enabled : DEFAULT_ENABLED, craftingSlotLimit, modIds);
     }
 
     static void resetForTesting() {
@@ -115,11 +130,13 @@ public final class InventoryExpansionStartupConfig {
 
     public static final class StartupPolicy {
         public final boolean enabled;
+        public final int craftingSlotLimit;
         public final List<String> modIds;
         public final boolean capacityAllowed;
 
-        private StartupPolicy(boolean enabled, List<String> modIds) {
+        private StartupPolicy(boolean enabled, int craftingSlotLimit, List<String> modIds) {
             this.enabled = enabled;
+            this.craftingSlotLimit = craftingSlotLimit;
             this.modIds = Collections.unmodifiableList(new ArrayList<>(modIds));
             this.capacityAllowed = enabled;
         }

@@ -105,10 +105,15 @@ object StackUpUpConfig {
     class Vanilla {
         @JvmField
         @Config.Comment(
-            "Crafting container slot limit. Mainly a Performance setting rather than a balance setting: holding Shift to batch-craft very large stacks can cause severe lag. Values above 0 set a custom limit; 0 keeps vanilla behavior.",
+            value = [
+                "0 = Keep vanilla crafting behavior; the crafting-specific Mixin is not registered.",
+                "Positive values = With inventory expansion enabled, register the crafting-specific Mixin and use this configured upper limit.",
+                "Changes require a game restart; switching to or from 0 updates Mixin registration only after restarting.",
+            ],
         )
         @Config.LangKey("${StackUpUpIds.CONFIG_LANG_ROOT}.compat.vanilla.craftingSlotLimit.name")
         @Config.RangeInt(min = 0)
+        @Config.RequiresMcRestart
         var craftingSlotLimit: Int = 64
     }
 

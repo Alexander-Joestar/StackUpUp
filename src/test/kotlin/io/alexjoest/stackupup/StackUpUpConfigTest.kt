@@ -92,6 +92,17 @@ class StackUpUpConfigTest {
             StackUpUpConfig::class.java.getMethod("getCraftingSlotLimit")
         }
 
+        val craftingSlotLimitField = StackUpUpConfig.Vanilla::class.java.getDeclaredField("craftingSlotLimit")
+        assertTrue(craftingSlotLimitField.isAnnotationPresent(net.minecraftforge.common.config.Config.RequiresMcRestart::class.java))
+        assertEquals(
+            listOf(
+                "0 = Keep vanilla crafting behavior; the crafting-specific Mixin is not registered.",
+                "Positive values = With inventory expansion enabled, register the crafting-specific Mixin and use this configured upper limit.",
+                "Changes require a game restart; switching to or from 0 updates Mixin registration only after restarting.",
+            ),
+            craftingSlotLimitField.getAnnotation(net.minecraftforge.common.config.Config.Comment::class.java).value.toList(),
+        )
+
         val previousCraftingSlotLimit = StackUpUpConfig.compat.vanilla.craftingSlotLimit
         try {
             StackUpUpConfig.compat.vanilla.craftingSlotLimit = 64

@@ -25,6 +25,7 @@ class EarlyMixinConfigTest {
     fun earlyConfig_shouldIncludeMigratedFixedTargets() {
         val content = readSource("src/main/resources/mixins.stackupup.early.json")
         val capacityContent = readSource("src/main/resources/mixins.stackupup.capacity.early.json")
+        val craftingContent = readSource("src/main/resources/mixins.stackupup.crafting.early.json")
 
         listOf("ItemStackNbtMixin", "EntityItemMergeMixin", "RenderItemMixin").forEach {
             assertTrue(content.contains(it), "$it missing from early config")
@@ -43,6 +44,20 @@ class EarlyMixinConfigTest {
             assertFalse(capacityContent.contains("\"$it\""), "$it must not depend on compatibility expansion")
         }
         assertTrue(capacityContent.contains("ForgeItemHandlerLimitMixin"))
+        assertTrue(craftingContent.contains("\"VanillaCraftingInventoryLimitMixin\""))
+        assertFalse(baseline.contains("\"VanillaCraftingInventoryLimitMixin\""))
+        assertFalse(capacityContent.contains("\"VanillaCraftingInventoryLimitMixin\""))
+    }
+
+    @Test
+    fun craftingInventoryMixin_shouldUseConfiguredLimitWithoutRuntimeZeroFallback() {
+        val source = readMixinSource("VanillaCraftingInventoryLimitMixin.java")
+
+        assertTrue(source.contains("InventoryCrafting.class"))
+        assertTrue(source.contains("InventoryCraftResult.class"))
+        assertTrue(source.contains("StackLimitHooks.getCoreInventoryStackSize"))
+        assertTrue(source.contains("Math.min(compatibilityLimit, StackUpUpConfig.compat.vanilla.craftingSlotLimit)"))
+        assertFalse(source.contains("craftingSlotLimit <= 0"))
     }
 
     @Test

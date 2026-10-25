@@ -1,6 +1,8 @@
 package io.alexjoest.stackupup.mixin
 
 import io.alexjoest.stackupup.mixin.early.VanillaInventoryTargets
+import net.minecraft.inventory.InventoryCraftResult
+import net.minecraft.inventory.InventoryCrafting
 import net.minecraft.inventory.InventoryLargeChest
 import net.minecraft.tileentity.TileEntityBeacon
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -14,9 +16,9 @@ import java.nio.file.Paths
 /**
  * 登记护栏（结构检查，非行为验证；T2a §6 规则 1/2 落地）。
  *
- * 三处登记必须双向一致：`VanillaInventoryTargets.TARGETS`（机器可读编译期表）↔
- * `VanillaInventoryLimitMixin` 的 `@Mixin` 列表 ↔ `docs/agent/t2b-原版目标表.md` §2 目标表；
- * 实现中存在但表内缺失 = 未登记目标 = 失败（Fail Fast），不得静默继续。
+ * 普通 `VanillaInventoryLimitMixin` 与条件装载的 `VanillaCraftingInventoryLimitMixin` 合并后
+ * 必须与 `VanillaInventoryTargets.TARGETS`（机器可读编译期表）及
+ * `docs/agent/t2b-原版目标表.md` §2 目标表一致；未登记目标失败（Fail Fast）。
  */
 class VanillaInventoryTargetsGuardTest {
 
@@ -29,8 +31,7 @@ class VanillaInventoryTargetsGuardTest {
 
     private fun readMixinSource(): String = readSource("src/main/java/io/alexjoest/stackupup/mixin/early/VanillaInventoryLimitMixin.java")
 
-    private fun mixinAnnotationTargets(): Set<String> {
-        val source = readMixinSource()
+    private fun mixinAnnotationTargets(source: String = readMixinSource()): Set<String> {
         // import 行建立 simpleName → 全限定名映射，把 @Mixin 列表解析到与
         // VanillaInventoryTargets.TARGETS（Class.name，全限定名）同一命名空间后做双向比对；
         // 解析不到全限定名的 token 直接失败（Fail Fast），不静默放行。
@@ -55,9 +56,16 @@ class VanillaInventoryTargetsGuardTest {
     }
 
     @Test
-    fun targetTable_shouldMatchMixinAnnotationListExactly() {
-        // 双向一致：实现中存在但表内缺失 = 未登记目标 = 失败；表内存在但实现缺失 = 登记悬空 = 失败。
-        assertEquals(tableTargets, mixinAnnotationTargets())
+    fun targetTable_shouldSplitCraftingTargetsIntoConditionalMixin() {
+        val craftingTargets = setOf(InventoryCrafting::class.java.name, InventoryCraftResult::class.java.name)
+        val ordinaryTargets = mixinAnnotationTargets()
+        val conditionalCraftingTargets = mixinAnnotationTargets(
+            readSource("src/main/java/io/alexjoest/stackupup/mixin/early/VanillaCraftingInventoryLimitMixin.java"),
+        )
+
+        assertEquals(tableTargets - craftingTargets, ordinaryTargets)
+        assertEquals(craftingTargets, conditionalCraftingTargets)
+        assertEquals(tableTargets, ordinaryTargets + conditionalCraftingTargets)
     }
 
     @Test

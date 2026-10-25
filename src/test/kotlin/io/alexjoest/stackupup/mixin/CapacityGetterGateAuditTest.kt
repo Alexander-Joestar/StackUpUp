@@ -16,6 +16,7 @@ class CapacityGetterGateAuditTest {
             "early/ForgeItemHandlerLimitMixin.java",
             "early/ServerRecipeBookHelperMixin.java",
             "early/VanillaInventoryLimitMixin.java",
+            "early/VanillaCraftingInventoryLimitMixin.java",
             "late/actuallyadditions/TileEntityInventoryBaseMixin.java",
             "late/ae2/AppEngInternalAEInventoryMixin.java",
             "late/ae2/AppEngInternalInventoryMixin.java",

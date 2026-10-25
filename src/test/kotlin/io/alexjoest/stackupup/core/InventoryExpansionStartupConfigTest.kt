@@ -37,7 +37,9 @@ class InventoryExpansionStartupConfigTest {
         val configFile = temporaryDirectory.resolve("stackupup.cfg").toFile()
 
         assertTrue(InventoryExpansionStartupConfig.loadEnabled(configFile))
-        assertTrue(InventoryExpansionStartupConfig.load(configFile).capacityAllowed)
+        val policy = InventoryExpansionStartupConfig.load(configFile)
+        assertTrue(policy.capacityAllowed)
+        assertEquals(64, policy.craftingSlotLimit)
     }
 
     @Test
@@ -49,6 +51,33 @@ class InventoryExpansionStartupConfigTest {
 
         assertTrue(policy.enabled)
         assertTrue(policy.capacityAllowed)
+        assertEquals(64, policy.craftingSlotLimit)
+    }
+
+    @Test
+    fun configuredCraftingSlotLimitIsReadFromRestartSnapshotFile() {
+        val configFile = File(temporaryDirectory.toFile(), "stackupup.cfg")
+        configFile.writeText("compat {\n    vanilla {\n        I:craftingSlotLimit=128\n    }\n}\n")
+
+        assertEquals(128, InventoryExpansionStartupConfig.load(configFile).craftingSlotLimit)
+    }
+
+    @Test
+    fun configuredZeroCraftingSlotLimitIsPreserved() {
+        val configFile = File(temporaryDirectory.toFile(), "stackupup.cfg")
+        configFile.writeText("compat {\n    vanilla {\n        I:craftingSlotLimit=0\n    }\n}\n")
+
+        assertEquals(0, InventoryExpansionStartupConfig.load(configFile).craftingSlotLimit)
+    }
+
+    @Test
+    fun malformedCraftingSlotLimitFailsFast() {
+        val configFile = File(temporaryDirectory.toFile(), "stackupup.cfg")
+        configFile.writeText("compat {\n    vanilla {\n        I:craftingSlotLimit=invalid\n    }\n}\n")
+
+        assertThrows(IllegalStateException::class.java) {
+            InventoryExpansionStartupConfig.load(configFile)
+        }
     }
 
     @Test

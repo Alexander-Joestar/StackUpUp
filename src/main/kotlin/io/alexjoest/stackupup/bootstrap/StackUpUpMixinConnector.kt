@@ -48,7 +48,7 @@ class StackUpUpMixinConnector : IMixinConnector {
                     policy.modIds.joinToString(", "),
                 )
             }
-            connectEarly(conflicts, queueConfiguration)
+            connectEarly(conflicts, policy.craftingSlotLimit, queueConfiguration)
             connectLateWithClassicModules(
                 conflicts = conflicts,
                 isModPresent = isModPresent,
@@ -58,7 +58,7 @@ class StackUpUpMixinConnector : IMixinConnector {
             return
         }
 
-        connectEarly(conflicts, queueConfiguration)
+        connectEarly(conflicts, queueConfiguration = queueConfiguration)
         connectLateWithClassicModules(
             conflicts = conflicts,
             isModPresent = isModPresent,
@@ -66,13 +66,20 @@ class StackUpUpMixinConnector : IMixinConnector {
         )
     }
 
-    internal fun connectEarly(conflicts: List<String>, queueConfiguration: (String) -> Unit = { config -> Mixins.addConfiguration(config) }) {
+    internal fun connectEarly(
+        conflicts: List<String>,
+        craftingSlotLimit: Int = 0,
+        queueConfiguration: (String) -> Unit = { config -> Mixins.addConfiguration(config) },
+    ) {
         if (!shouldQueueEarly(conflicts)) {
             return
         }
         try {
             queueConfiguration(StackUpUpIds.EARLY_MIXIN_CONFIG)
             queueConfiguration("mixins.stackupup.baseline.early.json")
+            if (InventoryStackLimitHook.isExpansionEnabled() && craftingSlotLimit > 0) {
+                queueConfiguration("mixins.stackupup.crafting.early.json")
+            }
             if (InventoryStackLimitHook.isExpansionEnabled()) {
                 queueConfiguration("mixins.stackupup.capacity.early.json")
             }

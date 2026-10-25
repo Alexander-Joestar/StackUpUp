@@ -35,6 +35,7 @@ class StackUpUpMixinConnectorTest {
         val expected = listOf(
             StackUpUpIds.EARLY_MIXIN_CONFIG,
             "mixins.stackupup.baseline.early.json",
+            "mixins.stackupup.crafting.early.json",
             "mixins.stackupup.capacity.early.json",
         ) + ordinaryModules(connector).map { it.config } + capacityModules(connector).map { it.config }
 
@@ -45,7 +46,7 @@ class StackUpUpMixinConnectorTest {
     @Test
     fun disabledCapacityKeepsBaselineAndOrdinarySafetyProfiles() {
         val connector = StackUpUpMixinConnector()
-        val queued = queueStartup(connector, enabled = false)
+        val queued = queueStartup(connector, enabled = false, craftingSlotLimit = 128)
         val expected = listOf(
             StackUpUpIds.EARLY_MIXIN_CONFIG,
             "mixins.stackupup.baseline.early.json",
@@ -54,7 +55,26 @@ class StackUpUpMixinConnectorTest {
         assertEquals(expected, queued)
         assertTrue(queued.contains(StackUpUpIds.LATE_IC2_CLASSIC_MIXIN_CONFIG))
         assertTrue(queued.none { it.contains("capacity") })
+        assertFalse(queued.contains("mixins.stackupup.crafting.early.json"))
         assertFalse(InventoryStackLimitHook.isExpansionEnabled())
+    }
+
+    @Test
+    fun zeroCraftingSlotLimitDoesNotQueueCraftingMixinButKeepsOtherCapacityMixins() {
+        val connector = StackUpUpMixinConnector()
+        val queued = queueStartup(connector, enabled = true, craftingSlotLimit = 0)
+
+        assertTrue(queued.contains("mixins.stackupup.baseline.early.json"))
+        assertTrue(queued.contains("mixins.stackupup.capacity.early.json"))
+        assertFalse(queued.contains("mixins.stackupup.crafting.early.json"))
+    }
+
+    @Test
+    fun positiveCraftingSlotLimitQueuesCraftingMixin() {
+        val connector = StackUpUpMixinConnector()
+        val queued = queueStartup(connector, enabled = true, craftingSlotLimit = 128)
+
+        assertTrue(queued.contains("mixins.stackupup.crafting.early.json"))
     }
 
     @Test
@@ -74,7 +94,12 @@ class StackUpUpMixinConnectorTest {
         assertFalse(InventoryStackLimitHook.isExpansionEnabled())
     }
 
-    private fun queueStartup(connector: StackUpUpMixinConnector, enabled: Boolean, blacklistedModIds: List<String> = emptyList()): List<String> {
+    private fun queueStartup(
+        connector: StackUpUpMixinConnector,
+        enabled: Boolean,
+        blacklistedModIds: List<String> = emptyList(),
+        craftingSlotLimit: Int? = null,
+    ): List<String> {
         val configDirectory = File(temporaryDirectory.toFile(), "config")
         configDirectory.mkdirs()
         val lines = mutableListOf(
@@ -83,6 +108,11 @@ class StackUpUpMixinConnectorTest {
             "        B:enabled=$enabled",
             "    }",
         )
+        if (craftingSlotLimit != null) {
+            lines += "    vanilla {"
+            lines += "        I:craftingSlotLimit=$craftingSlotLimit"
+            lines += "    }"
+        }
         if (blacklistedModIds.isNotEmpty()) {
             lines += "    inventorystacklimitblacklist {"
             lines += "        S:modIds <"

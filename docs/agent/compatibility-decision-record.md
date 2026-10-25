@@ -354,6 +354,53 @@ Forge wrapper 文档明确它通过 `EntityLivingBase#getItemStackFromSlot` / `s
 - `serBytes`/`deserBytes` 在 65..127 区间的实际往返结果（有符号 byte 的语义与边界由 Java 语言规范与源码保证，但未经实机序列化往返观测）。
 核对真实写入与同步需要 libnine + 使用该 slot 的依赖 mod（如 psio）同时在场的行为测试。
 
+### 3.15 Retro Sophisticated Backpacks 背包空槽容量（2026-10-21，M23）
+
+RSB 专用 capacity late Mixin：`mixins.stackupup.capacity.late.retrosophisticatedbackpacks.json`（modid `retro_sophisticated_backpacks`）登记 `RetroSophisticatedBackpacksStackLimitMixin`。
+
+**目标事实（`Retro-Sophisticated-Backpacks-1.1.4.jar`，CFR 0.152 + `javap -p -c -s` 实证）：** `com.cleanroommc.retrosophisticatedbackpacks.inventory.BackpackItemStackHandler`（Kotlin，`final`）`extends ExposedItemStackHandler`，后者 `extends net.minecraftforge.items.ItemStackHandler`，故库存数组是**父类**字段 `protected NonNullList<ItemStack> stacks`（`javap -v` 显示 `ACC_PROTECTED`、**非 final**）。其 `protected int getStackLimit(int, ItemStack)`（descriptor `(ILnet/minecraft/item/ItemStack;)I`）字节码为 `stacks.get(slotIndex).getMaxStackSize() * wrapper.getTotalStackMultiplier()`（`invokevirtual func_77976_d` → `getfield wrapper` → `getTotalStackMultiplier` → `imul` → `ireturn`）。`insertItem` 在偏移 50 调 `getStackLimit`，**全方法从不调用 `getSlotLimit`**。
+
+**缺陷：** `getMaxStackSize()` 作用于**槽内已有栈**而非传入栈。空槽时 `stacks.get(slot)` 是 `EMPTY`，`ItemStack#getItem()` 对空栈返回 `Items.AIR`，于是基线为 64，空槽容量 = `64 × 倍率`，与传入物品的动态规则上限无关。early `ForgeItemHandlerLimitMixin` 把父类 `getSlotLimit` 钩到兼容上限 `general.maxStackSize`（`StackUpUpConfig.kt:60` 代码默认 **64**）。
+
+**缺陷是条件性的，但不是「只有调高配置才发生」。** 背包 GUI 广告面是 `ModularBackpackSlot#func_178170_b`，`javap -c` 实证字节码为 `aload_1; func_77976_d(); getfield wrapper; getTotalStackMultiplier(); imul; ireturn`，即**传入物品的解析上限 × 倍率**；修复前的真实写入是 `64 × 倍率`。两侧乘的是**同一个**倍率、相消，所以违反「广告容量不得大于真实写入容量」的条件是 **存在有效（钳制后）上限 > 64 的物品**，**与倍率无关**。
+
+**「默认 64 无缺陷」只在已加载 DSL 规则集时成立。** 钳制 `coerceIn(1, StackUpUpConfig.maxStackSize)` 位于 `StackLimitService.resolve()`/`evaluate()` 内部（`limit/StackLimitService.kt:114`，**仅规则非空路径**；`:36/:42/:44` 同属 `resolve()` 内部）。而 `StackLimitHooks.applyDynamicStackLimit` 在 `!limitService.hasRules()` 时**提前返回** `resolveOriginalBaseline(...)`（`StackLimitHooks.kt:196`），该函数直接返回 `stack.item.getItemStackLimit(stack)`（`StackLimitHooks.kt:212-219`）、**不经任何钳制**。
+
+**为什么出箱一定是 0 条规则（完整归因链，不是「目录里没有规则文件」）：** 出箱磁盘上实际有**两个**规则文件，`main.su` 为空（`RuleFileTemplate.ensureExists`，`rules/io/RuleFileTemplate.kt:12` 写入空串），而 `postInit`（`StackUpUp.kt:102` → `RuleRuntimeCoordinator.syncExampleFiles` → `RuleFileExampleTemplate.refreshExample`）写入的 `example.su` **非空**（模板 `RuleFileExampleTemplate` 的 `exampleContent` 含 32 行带 `->` 的行，但**逐行实跑 `DslRuleSource.fromLines` 只有其中 24 行能解析成规则**：1 行是 `Format: <condition> -> <action>` 语法说明、6 行是 `═══ Actions ═══` 段的动作语法参考（无前置条件，报 `condition_must_start_with_field`）、1 行带尾随说明散文触发 `TRAILING_CONTENT`，这 8 行均解析失败）。该非空 `example.su` 被 `RuleSourceLocator.kt:79`（`file.name != StackUpUpIds.EXAMPLE_RULES_FILE_NAME`）**按文件名排除**出加载集；同理 `example.su.md` 在 `:89` 被 `EXAMPLE_MARKDOWN_RULES_FILE_NAME` 排除，且 `:77` 的 `!file.name.endsWith(".su.md")` 已先把 markdown 挡在 DSL 列表外。因此加载集里只剩空的 `main.su` → 解析出 0 条规则。
+
+- **规则集非空**：解析上限被钳到 ≤ `maxStackSize`，默认 64 时两侧一致、无缺陷；
+- **规则集为空**（出箱默认）：钳制根本不执行，原生上限 > 64 的物品**仍然违反不变量**，本 mixin **同样修复它**。
+
+该前提由 `RuleSourceLocatorTest.emptyLoadSetWhenOnlyEmptyMainAndNonEmptyExamplesExist` 守护（目录仅含空 `main.su` + 非空 `example.su`/`example.su.md` 时，加载顺序只剩 `main.su`）；locator 的排除逻辑一旦被改动，上述论证会立即被测试揭出，而不是静默失效。
+
+换言之，本 mixin **出箱就有实际作用**，不是「只在调高配置时才有用」——此前把它写成后者是低估。
+
+**本 mixin 修好的例子：** 有效上限为 256 的物品（由规则抬到 256，或空规则集下原生即为 256）。修复前 GUI 广告 `256 × 倍率` 而真实只收 `64 × 倍率`；修复后两者都是 `256 × 倍率`，逐项相等。
+
+**不属于本 mixin 职责的已知缺口：** 父类 `getSlotLimit` 的广告面被 early `ForgeItemHandlerLimitMixin` 钩到兼容上限 `general.maxStackSize`（诊断配置常见 10000），它与真实写入的差值属于 `getSlotLimit` 面。本 mixin 按设计不碰 `getSlotLimit`，因此**该 gap 不由本 mixin 修复**，仍为已知缺口（10000 并非代码默认值：`StackUpUpConfig.kt:60` 为 `64`，10000 只见于 gitignored 的 `run/config/stackupup.cfg`）。
+
+**为何不能直接复用 `getSlotLimit` 覆盖：** RSB 语义是「容量 = 物品堆叠上限 × 升级倍率」。倍率是背包包装器状态，`getSlotLimit(int)` 既无物品上下文也不参与乘法。把 `getStackLimit` 改成返回 `getSlotLimit` 会丢掉倍率——4 倍升级包首次插入从 `4×上限` 掉到 `上限`，是对原模组行为的回归，不是修复。因此必须保留乘法结构，只替换空槽分支下的左操作数。
+
+**实现（只改返回值）：** `@ModifyReturnValue(method = "getStackLimit(ILnet/minecraft/item/ItemStack;)I", at = @At("RETURN"), require = 0)`。非空槽直接返回 `original`（RSB 原语义不变）；`offered` 为空直接返回 `original`；仅空槽用 `offered.getMaxStackSize() * multiplier`。不修改 `insertItem`，不碰 `getSlotLimit`。
+
+**倍率取值——取商而非 `@Shadow wrapper`（重要偏离，须留档）：** 原计划 `@Shadow` 倍率字段，但 `com.cleanroommc.retrosophisticatedbackpacks.capability.BackpackWrapper` **不在编译类路径**。RSB 无 Maven 坐标（`gradle/libs.versions.toml` 无条目；对比 AE2 有 `appeng:ae2-uel` 走 `compileOnly`），只以 `local-dev-mods/*.jar` 存在，而 `local-dev-mods` 被 `.gitignore:29` 排除、干净检出与 worktree 中都不存在 → 引用该类型的源文件在无本地 jar 的检出上**编译失败**。用 `Object` 顶替类型同样不行：Mixin 校验 shadow 字段 descriptor，`Ljava/lang/Object;` ≠ `Lcom/...BackpackWrapper;`，cleanmix 0.7.2 `MixinApplicatorStandard` 会报 `@Shadow field ... was not located in the target class`。故倍率改为从 RSB 自己的乘法结果取商：空槽时 `original = 64 × multiplier`，用**同一个操作数** `stored.getMaxStackSize()` 作除数，`original % storedBaseline == 0` 时 `multiplier = original / storedBaseline`，不硬编码 64、不猜公式。`storedBaseline <= 0`、`original <= 0`、整除失败、`multiplier <= 0`、`offeredLimit <= 0` 一律保守返回 `original`。
+
+**代数恒等，与基线取值无关：** 分子 `original` 与除数 `storedBaseline` 来自对**同一个** `stacks.get(slot)` 的同一次求值，因此 `original == storedBaseline × multiplier` 是代数恒等，商恒等于倍率，**与基线具体取什么值无关**。反例自证：基线 16、倍率 4 → RSB 原值 64，除数也是 16，`64 % 16 == 0` → 商 4，结果正确。本项目 `ItemStackMixin`/`ItemMixin` 对空栈不做规则改写（`StackContextResolver.fromStack` 对 `stack.isEmpty` 返回 null，`applyDynamicStackLimit` 落回传入 baseLimit，实测源码），这仅说明「当前基线恰好是 64」，**不是本方案的前提**；其他 mod 改动 `Items.AIR` 堆叠上限也不会破坏取商。
+
+**真实失效条件：RSB 自身 `imul` 的 int 溢出（两个不同界限，不可并列）。** 取商成立依赖 `original` 确实是 `baseline × multiplier` 的**真积**。RSB 用 `imul` 计算（jar 字节码实证），乘积超过 `Int.MAX` 时回绕，`original` 不再是真积。按 `baseline = 64` 实测三档（`imul` 按 JVM 规范取低 32 位并符号解释）：
+
+| multiplier | `64 × mult` 经 `imul` | 结果 | 保护情况 |
+|---|---|---|---|
+| 33554431（`Int.MAX/64` 取整） | 2147483584 | 正、不溢出 | 商 = 33554431，**正确** |
+| 33554432 | −2147483648 | **负向回绕** | 被 `original <= 0` 兜住，不产生错值 |
+| 67108865（`2^26 + 1`） | 64 | **正向回绕成正数** | 商算成 1，**错且无保护** |
+
+所以「约 3355 万」是**溢出起点且被兜住**；真正**首个无保护**的门槛是 **约 6710 万（`2^26 + 1`）**。两者必须分开表述，不能并列成同一个门槛。两档都远超现实升级倍率量级，属登记的有界边界，不为它增加防御代码。
+
+**开关与黑名单：** handler 采用显式 fail-closed 门（`InventoryStackLimitHook.isExpansionEnabled()` + `isPrepared()` + `StackLimitHooks.shouldBypassInventoryStackLimit(this)`）。刻意**不用** `getInventoryCompatibilityStackSize(...)`：该 helper 会把返回值整体替换成兼容上限、丢掉倍率，与本 mixin 目的相反。`CapacityGetterGateAuditTest` 的门检测已扩展以承认这种显式内联形态（原检测只认两个 helper 名，会把显式门误判为无门）。
+
+**结构测试与证据边界：** `RetroSophisticatedBackpacksStackLimitMixinSourceTest.kt` 断言配置/注册/selector/`@Shadow` 字段名/`require = 0`/不碰 `insertItem` 与 `getSlotLimit`，并对编译产物做常量池结构检查。**它不是 Mixin 装载测试，也不是真实背包写入测试**；`local-dev-mods` 不随分支进版本库，CI 上无 RSB jar 时无从探测目标类，故「运行时是否真的命中」「真实容量守恒」在本记录中仍为 **UNKNOWN**，只做源文本与字节码结构断言。
+
 ## 4. 当前限制
 
 1. **历史广泛动态 ASM 限制（已删除）**：删除提交 `9cff8e7` 前，`DynamicCompatTransformer` patch 基类可能传播到没有覆盖方法的第三方子类；静态目标表不能穷举第三方实现。该风险与 profile/probe/skip 表均保留作历史审计证据。该广泛 replacement layer 当前不存在；§1.3 所述可选窄 `InventoryStackLimitTransformer` 仅处理 IInventory getter，不能因此给未知第三方写入路径升级结论。没有源码或可重复运行证据的条目仍统一为 **无源码不可判定**。

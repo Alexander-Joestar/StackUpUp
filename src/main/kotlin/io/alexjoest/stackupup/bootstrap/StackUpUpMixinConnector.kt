@@ -337,6 +337,7 @@ class StackUpUpMixinConnector : IMixinConnector {
         LateMixinModule("mixins.stackupup.capacity.late.techreborn.json", "techreborn"),
         LateMixinModule("mixins.stackupup.capacity.late.rftools.json", "rftools"),
         LateMixinModule("mixins.stackupup.capacity.late.libnine.json", "libnine"),
+        LateMixinModule("mixins.stackupup.capacity.late.retrosophisticatedbackpacks.json", "retro_sophisticated_backpacks"),
     )
 
     init {

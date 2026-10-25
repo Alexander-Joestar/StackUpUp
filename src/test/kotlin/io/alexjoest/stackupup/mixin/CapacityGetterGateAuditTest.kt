@@ -37,6 +37,7 @@ class CapacityGetterGateAuditTest {
             "late/mantle/TileInventoryMixin.java",
             "late/nuclearcraft/NuclearCraftTileInventoryLimitMixin.java",
             "late/refinedstorage/NetworkNodeStorageMonitorMixin.java",
+            "late/retrosophisticatedbackpacks/RetroSophisticatedBackpacksStackLimitMixin.java",
             "late/techreborn/RebornCoreInventoryMixin.java",
         )
 
@@ -98,8 +99,33 @@ class CapacityGetterGateAuditTest {
         }
     }
 
-    private fun String.usesCapacityGate(): Boolean = contains("StackLimitHooks.getInventoryCompatibilityStackSize(") ||
-        contains("StackLimitHooks.getCoreInventoryStackSize(")
+    /**
+     * 门判据只看**代码**，先剥离块注释与行注释再匹配。
+     *
+     * 回归背景：本判据原先直接喂原始文件文本，导致「注释里出现门字面量」也算命中。
+     * `RetroSophisticatedBackpacksStackLimitMixin` 一度就是靠类注释里那句
+     * `getInventoryCompatibilityStackSize(...)`（解释「刻意不用该 helper」）通过判据的——
+     * 那是假绿：注释描述的是**不用**什么，不是真门。剥离后该文件仍靠真实的显式内联门命中，
+     * 因此命中集合不缩小（28 → 28，实测）；若将来某个 mixin 剥离后掉出集合，说明它本来就没有
+     * 真门，应当补真门或从清单移除，**不得放宽本判据**。
+     */
+    private fun String.usesCapacityGate(): Boolean {
+        val code = codeOnly()
+        return code.contains("StackLimitHooks.getInventoryCompatibilityStackSize(") ||
+            code.contains("StackLimitHooks.getCoreInventoryStackSize(") ||
+            // 显式内联门（isExpansionEnabled + isPrepared + shouldBypassInventoryStackLimit）是同一 fail-closed
+            // 语义的另一种写法：用于「必须保留目标倍率/乘法结构，不能用兼容上限直接替换返回值」的容量 mixin
+            // （VanillaCrafting/VanillaInventory/RSB）。这里显式承认该形态，避免它们在清单中漏检成假绿。
+            (
+                code.contains("InventoryStackLimitHook.isExpansionEnabled()") &&
+                    code.contains("InventoryStackLimitHook.isPrepared()") &&
+                    code.contains("shouldBypassInventoryStackLimit(")
+                )
+    }
+
+    /** 剥离块注释与行注释，只留代码：注释里提到门字面量不代表真的有门（判据必须只看代码）。 */
+    private fun String.codeOnly(): String = replace(Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL), "")
+        .replace(Regex("//[^\n]*"), "")
 
     private fun mixinTargets(source: String): List<String> {
         val start = source.indexOf("@Mixin(")

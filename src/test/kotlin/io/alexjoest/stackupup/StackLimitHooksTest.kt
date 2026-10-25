@@ -859,6 +859,98 @@ class StackLimitHooksTest {
         }
     }
 
+    @Test
+    fun cacheApi_shouldRoundTripSetAndLookup() {
+        Bootstrap.register()
+        val item = Item().setRegistryName(ResourceLocation("stackupup_test", "cache_api_item"))
+
+        val written = StackLimitHooks.setResolvedItemLimit(item, 0, 512)
+
+        assertEquals(512, written)
+        assertEquals(512, StackLimitHooks.lookupResolvedItemLimit(ItemStack(item, 1, 0)))
+    }
+
+    @Test
+    fun cacheApi_evictShouldDropEntryAndReportHit() {
+        Bootstrap.register()
+        val item = Item().setRegistryName(ResourceLocation("stackupup_test", "cache_api_evict_item"))
+        val stack = ItemStack(item, 1, 0)
+        StackLimitHooks.setResolvedItemLimit(item, 0, 512)
+
+        assertTrue(StackLimitHooks.evictResolvedItemLimit(item, 0))
+        assertNull(StackLimitHooks.lookupResolvedItemLimit(stack))
+        assertEquals(false, StackLimitHooks.evictResolvedItemLimit(item, 0))
+    }
+
+    @Test
+    fun cacheApi_setShouldClampToConfigMaxStackSize() {
+        Bootstrap.register()
+        StackUpUpConfig.maxStackSize = 1024
+        val item = Item().setRegistryName(ResourceLocation("stackupup_test", "cache_api_clamp_item"))
+
+        assertEquals(1024, StackLimitHooks.setResolvedItemLimit(item, 0, 9999))
+        assertEquals(1, StackLimitHooks.setResolvedItemLimit(item, 1, 0))
+        assertEquals(1, StackLimitHooks.setResolvedItemLimit(item, 2, -7))
+        assertEquals(1024, StackLimitHooks.lookupResolvedItemLimit(ItemStack(item, 1, 0)))
+        assertEquals(1, StackLimitHooks.lookupResolvedItemLimit(ItemStack(item, 1, 1)))
+    }
+
+    @Test
+    fun cacheApi_metasShouldBeIndependent() {
+        Bootstrap.register()
+        val item = Item().setRegistryName(ResourceLocation("stackupup_test", "cache_api_meta_item"))
+
+        StackLimitHooks.setResolvedItemLimit(item, 0, 256)
+        StackLimitHooks.setResolvedItemLimit(item, 1, 512)
+
+        assertEquals(256, StackLimitHooks.lookupResolvedItemLimit(ItemStack(item, 1, 0)))
+        assertEquals(512, StackLimitHooks.lookupResolvedItemLimit(ItemStack(item, 1, 1)))
+
+        assertTrue(StackLimitHooks.evictResolvedItemLimit(item, 1))
+        assertEquals(256, StackLimitHooks.lookupResolvedItemLimit(ItemStack(item, 1, 0)))
+        assertNull(StackLimitHooks.lookupResolvedItemLimit(ItemStack(item, 1, 1)))
+    }
+
+    @Test
+    fun cacheApi_entriesShouldReflectWritesSortedByItemThenMeta() {
+        Bootstrap.register()
+        val item = Item().setRegistryName(ResourceLocation("stackupup_test", "cache_api_entries_item"))
+        StackLimitHooks.setResolvedItemLimit(item, 1, 256)
+        StackLimitHooks.setResolvedItemLimit(item, 0, 512)
+
+        val entries = StackLimitHooks.resolvedContentCacheEntries()
+
+        assertEquals(2, entries.size)
+        assertEquals(StackLimitHooks.ContentCacheEntry(item, 0, 512), entries[0])
+        assertEquals(StackLimitHooks.ContentCacheEntry(item, 1, 256), entries[1])
+        assertEquals("stackupup_test:cache_api_entries_item", entries[0].itemId)
+        assertSame(item, entries[0].item)
+    }
+
+    @Test
+    fun cacheApi_entriesShouldBeClearedOnSnapshotReplacement() {
+        Bootstrap.register()
+        val item = Item().setRegistryName(ResourceLocation("stackupup_test", "cache_api_epoch_item"))
+        StackLimitHooks.setResolvedItemLimit(item, 0, 512)
+
+        RuleRuntime.replaceSnapshot(RuleSnapshot(version = 44L, rules = emptyList()))
+
+        assertTrue(StackLimitHooks.resolvedContentCacheEntries().isEmpty())
+        assertNull(StackLimitHooks.lookupResolvedItemLimit(ItemStack(item, 1, 0)))
+    }
+
+    @Test
+    fun cacheApi_shouldShareTableWithResolvedLimitCache() {
+        Bootstrap.register()
+        val item = Item().setRegistryName(ResourceLocation("stackupup_test", "cache_api_shared_item"))
+        StackLimitHooks.cacheResolvedItemLimit(ItemStack(item, 1, 0), 128)
+
+        StackLimitHooks.setResolvedItemLimit(item, 0, 640)
+
+        assertEquals(640, StackLimitHooks.lookupResolvedItemLimit(ItemStack(item, 1, 0)))
+        assertEquals(1, StackLimitHooks.debugResolvedContentCacheSize())
+    }
+
     private fun cacheAndDropStack(item: Item): WeakReference<ItemStack> {
         val stack = ItemStack(item, 1, 0)
         val weak = WeakReference(stack)

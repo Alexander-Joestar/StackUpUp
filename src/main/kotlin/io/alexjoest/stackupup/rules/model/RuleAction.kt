@@ -14,12 +14,14 @@ data class RuleAction(val steps: List<RuleStep>) {
         for ((kind, value) in steps) {
             result = when (kind) {
                 RuleStepKind.SET -> value
-                RuleStepKind.ADD -> result + value
-                RuleStepKind.SUBTRACT -> result - value
-                RuleStepKind.MULTIPLY -> result * value
+                RuleStepKind.ADD -> saturate(result.toLong() + value)
+                RuleStepKind.SUBTRACT -> saturate(result.toLong() - value)
+                RuleStepKind.MULTIPLY -> saturate(result.toLong() * value)
                 RuleStepKind.DIVIDE -> divideOrKeep(result, value)
             }
         }
         return result.coerceAtLeast(1)
     }
+
+    private fun saturate(value: Long): Int = value.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
 }

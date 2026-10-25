@@ -5,6 +5,8 @@ import io.alexjoest.stackupup.limit.OreDictIndex
 import io.alexjoest.stackupup.limit.RuleRuntime
 import io.alexjoest.stackupup.limit.StackContext
 import io.alexjoest.stackupup.rules.compile.RuleCompiler
+import io.alexjoest.stackupup.rules.model.RuleAction
+import io.alexjoest.stackupup.rules.model.RuleStep
 import net.minecraft.creativetab.CreativeTabs
 import net.minecraft.init.Blocks
 import net.minecraft.init.Bootstrap
@@ -85,6 +87,52 @@ class RuleCompilerTest {
         val compiled = RuleCompiler.compileLine("ore = ingotSteel -> *2 -> +10", 10)
         assertEquals(listOf("multiply", "add"), compiled.action.steps.map { it.debugName })
         assertEquals(listOf(2, 10), compiled.action.steps.map { it.value })
+    }
+
+    @Test
+    fun multiplyOverflow_shouldSaturateToIntMaxInsteadOfWrappingToNegative() {
+        val compiled = RuleCompiler.compileLine("size > 1 -> *1000000000", 26)
+
+        assertEquals(Int.MAX_VALUE, compiled.action.apply(64))
+    }
+
+    @Test
+    fun multiplyOverflowTowardNegative_shouldClampTo1() {
+        val action = RuleAction(listOf(RuleStep(RuleStepKind.MULTIPLY, -2)))
+
+        assertEquals(1, action.apply(2_000_000_000))
+    }
+
+    @Test
+    fun addOverflow_shouldSaturateToIntMax() {
+        val compiled = RuleCompiler.compileLine("size > 1 -> +1", 27)
+
+        assertEquals(Int.MAX_VALUE, compiled.action.apply(Int.MAX_VALUE))
+        assertEquals(Int.MAX_VALUE - 1, compiled.action.apply(Int.MAX_VALUE - 2))
+    }
+
+    @Test
+    fun subtractOverflowBelowIntMin_shouldClampTo1() {
+        val action = RuleAction(listOf(RuleStep(RuleStepKind.SUBTRACT, 1)))
+
+        assertEquals(1, action.apply(Int.MIN_VALUE))
+    }
+
+    @Test
+    fun subtractNegativeValueOverflowAboveIntMax_shouldSaturateToIntMax() {
+        val action = RuleAction(listOf(RuleStep(RuleStepKind.SUBTRACT, Int.MIN_VALUE)))
+
+        assertEquals(Int.MAX_VALUE, action.apply(Int.MAX_VALUE))
+    }
+
+    @Test
+    fun typicalActionChains_shouldKeepExactResults() {
+        assertEquals(128, RuleCompiler.compileLine("item = minecraft:egg -> 128", 28).action.apply(16))
+        assertEquals(21, RuleCompiler.compileLine("size > 1 -> *2 -> +10 -> /2", 29).action.apply(16))
+        assertEquals(6, RuleCompiler.compileLine("size > 1 -> -10", 30).action.apply(16))
+        assertEquals(1, RuleCompiler.compileLine("size > 1 -> -100", 31).action.apply(16))
+        assertEquals(16, RuleCompiler.compileLine("size > 1 -> /0", 32).action.apply(16))
+        assertEquals(1536, RuleCompiler.compileLine("size > 1 -> 512 -> *3", 33).action.apply(64))
     }
 
     @Test

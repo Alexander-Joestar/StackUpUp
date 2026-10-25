@@ -240,6 +240,39 @@ object StackLimitHooks {
         return resolvedLimit
     }
 
+    /**
+     * 显式写入一条内容缓存条目（临时覆盖，不引入第二套持久层）。
+     *
+     * 写入路径与 [cacheResolvedItemLimit] 完全一致：同一个 [contentCacheFor] 表与 epoch，
+     * 因此快照替换时的整表清空同样作用于显式写入的值。
+     */
+    @JvmStatic
+    fun setResolvedItemLimit(item: Item, meta: Int, limit: Int): Int {
+        val clamped = limit.coerceIn(1, StackUpUpConfig.maxStackSize)
+        val service = RuleRuntime.limitService()
+        contentCacheFor(service)[StackContentKey(item, meta)] = CachedResolvedLimit(service, clamped)
+        return clamped
+    }
+
+    /** 移除单条内容缓存条目；返回是否命中。走同一个 [contentCacheFor] 以保持 epoch 一致。 */
+    @JvmStatic
+    fun evictResolvedItemLimit(item: Item, meta: Int): Boolean = contentCacheFor(RuleRuntime.limitService()).remove(StackContentKey(item, meta)) != null
+
+    /** 当前快照下的内容缓存只读快照，按 itemId 再 meta 排序。 */
+    @JvmStatic
+    fun resolvedContentCacheEntries(): List<ContentCacheEntry> {
+        val service = RuleRuntime.limitService()
+        return contentCacheFor(service)
+            .filterValues { it.service === service }
+            .map { (key, cached) -> ContentCacheEntry(key.item, key.metadata, cached.value) }
+            .sortedWith(compareBy<ContentCacheEntry> { it.itemId.orEmpty() }.thenBy { it.meta })
+    }
+
+    /** [resolvedContentCacheEntries] 的条目视图：只暴露内容键与值，不暴露内部缓存值类型。 */
+    data class ContentCacheEntry(val item: Item, val meta: Int, val value: Int) {
+        val itemId: String? = item.registryName?.toString()
+    }
+
     @JvmStatic
     fun lookupResolvedItemLimit(stack: ItemStack): Int? {
         if (shouldBypassDynamicItemRules()) {

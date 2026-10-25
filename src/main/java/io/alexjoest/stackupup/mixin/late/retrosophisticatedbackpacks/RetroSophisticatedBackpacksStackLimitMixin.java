@@ -4,10 +4,9 @@ import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import io.alexjoest.stackupup.StackLimitHooks;
 import io.alexjoest.stackupup.core.InventoryStackLimitHook;
 import net.minecraft.item.ItemStack;
-import net.minecraft.util.NonNullList;
+import net.minecraftforge.items.IItemHandler;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
@@ -16,8 +15,9 @@ import org.spongepowered.asm.mixin.injection.At;
  * <p><b>目标事实（Retro-Sophisticated-Backpacks-1.1.4.jar，CFR 0.152 + javap -p -c 实证）：</b>
  * {@code com.cleanroommc.retrosophisticatedbackpacks.inventory.BackpackItemStackHandler}
  * 继承 {@code ExposedItemStackHandler}，后者直接 {@code extends net.minecraftforge.items.ItemStackHandler}，
- * 因此库存数组是父类的 {@code protected NonNullList<ItemStack> stacks}（非 final，见下文 {@code @Shadow}）。
- * 它是 Kotlin 类，{@code protected int getStackLimit(int slotIndex, ItemStack stack)} 的完整字节码是：
+ * 因此库存数组是父类 {@code ItemStackHandler} 的 {@code protected NonNullList<ItemStack> stacks}
+ * （非 final）。它是 Kotlin 类，{@code protected int getStackLimit(int slotIndex, ItemStack stack)}
+ * 的完整字节码是：
  * <pre>
  *   stacks.get(slotIndex).getMaxStackSize() * wrapper.getTotalStackMultiplier()
  * </pre>
@@ -70,6 +70,29 @@ import org.spongepowered.asm.mixin.injection.At;
  * 会丢掉倍率，等于把 4 倍升级包的首次插入从 {@code 4 × 上限} 降到 {@code 上限}，是对原模组行为的
  * 回归而不是修复。因此必须保留乘法结构，只替换乘法的左操作数在空槽时的取值。</p>
  *
+ * <p><b>C2501 修正：不再 {@code @Shadow} 父类 {@code stacks} 字段（生产环境实证失效）。</b>
+ * 旧实现写 {@code @Shadow protected NonNullList<ItemStack> stacks;}，运行期抛
+ * {@code InvalidMixinException ... @Shadow field stacks was not located in the target class
+ * com.cleanroommc.retrosophisticatedbackpacks.inventory.BackpackItemStackHandler}
+ * （e2ee latest.log:10844-10845 实证）。根因不是类型名，而是 Mixin 的 {@code @Shadow} <b>字段</b>
+ * 解析只看目标类<b>自身声明</b>的字段：{@code TargetClassContext.findAliasedField}
+ * （生产实际版本 0.8.7，即 {@code mixinbooter-11.17.jar} 内嵌版本，见 {@code run/obfuscated/logs/latest.log:33}
+ * 的 {@code Subsystem Version=0.8.7}）只遍历 {@code classNode.fields}；0.8.5 的同一方法范围相同，
+ * 0.8.7 只是把该逻辑挪进带 {@code boolean} 参数的私有重载并新增 {@code mixinFields} 回退，
+ * 回退集合是 mixin 自己的字段、仍不含父类。
+ * 回落路径 {@code MixinTargetContext.findRemappedField} 同样只调 {@code findAliasedField}。
+ * {@code stacks} 声明在父类 {@code net.minecraftforge.items.ItemStackHandler}
+ * （{@code javap -p} 实证该父类才有 {@code protected NonNullList<ItemStack> stacks}，目标类没有），
+ * 因此无论描述符写成什么形态都找不到，把描述符改成 obf 侧形态不能修复本缺陷。</p>
+ *
+ * <p><b>替代取值（公开 API，无 shadow）：</b>改为经 Forge 公开接口
+ * {@code IItemHandler#getStackInSlot(int)} 读槽内栈。该方法是 {@code ItemStackHandler} 的实现
+ * （{@code javap -c} 实证字节码为 {@code validateSlotIndex(index); return stacks.get(index);}），
+ * 与旧 {@code @Shadow} 读到的是<b>同一个</b> {@code NonNullList} 元素、同一对象引用，因此取商逻辑与
+ * 结果逐字不变。<b>并且绕过描述符问题：</b>引用的是 Forge 接口方法（{@code getStackInSlot} 不在
+ * MCP/SRG 映射表内，reobf 不改名），只有返回类型 {@code ItemStack} 参与重映射，不再需要写出
+ * {@code NonNullList} 的类型描述符。</p>
+ *
  * <p><b>为什么不 {@code @Shadow} 倍率字段（{@code BackpackWrapper} 类型）：</b>该类型不在编译类路径上。
  * RSB 没有 Maven 坐标（{@code gradle/libs.versions.toml} 无任何 RSB 条目，不像 AE2 有
  * {@code appeng:ae2-uel} 走 {@code compileOnly}），它只以 {@code local-dev-mods/*.jar} 形式存在，
@@ -88,7 +111,9 @@ import org.spongepowered.asm.mixin.injection.At;
  * 本项目 {@code ItemStackMixin}/{@code ItemMixin} 对空栈不做规则改写
  * （{@code StackContextResolver.fromStack} 对 {@code stack.isEmpty} 返回 null，
  * {@code applyDynamicStackLimit} 落回传入的 baseLimit），这只说明「当前基线恰好是 64」，
- * <b>不是本方案的前提</b>。这样取倍率不需要知道 {@code wrapper} 的类型，也不需要写死 64。</p>
+ * <b>不是本方案的前提</b>。这样取倍率不需要知道 {@code wrapper} 的类型，也不需要写死 64。
+ * C2501 改动只换了「怎么读到槽内栈」这一层，<b>分子与除数仍取自同一次槽内求值</b>，故该恒等式与其
+ * 下的全部边界结论不变。</p>
  *
  * <p><b>真实失效条件：RSB 自身 {@code imul} 的 int 溢出（两个不同界限，不可并列）。</b>
  * 取商成立依赖 {@code original} 确实是 {@code baseline × multiplier} 的真积。RSB 用 {@code imul}
@@ -105,14 +130,6 @@ import org.spongepowered.asm.mixin.injection.At;
 @Pseudo
 @Mixin(targets = "com.cleanroommc.retrosophisticatedbackpacks.inventory.BackpackItemStackHandler", remap = false)
 abstract class RetroSophisticatedBackpacksStackLimitMixin {
-
-    /**
-     * Forge {@code ItemStackHandler} 的库存数组。父类声明为
-     * {@code protected NonNullList<ItemStack> stacks;}（javap -v 实证 {@code ACC_PROTECTED}，非 final），
-     * 因此这里不能加 {@code @Final}（Mixin 会以 {@code target is not final} 拒绝）。
-     */
-    @Shadow
-    protected NonNullList<ItemStack> stacks;
 
     @ModifyReturnValue(
         method = "getStackLimit(ILnet/minecraft/item/ItemStack;)I",
@@ -134,7 +151,9 @@ abstract class RetroSophisticatedBackpacksStackLimitMixin {
             return original;
         }
 
-        ItemStack stored = this.stacks.get(slotIndex);
+        // 经 Forge 公开接口读槽内栈（父类 ItemStackHandler#getStackInSlot 实现即 stacks.get(index)），
+        // 与旧 @Shadow stacks 读到同一元素；不用 @Shadow 是因为该字段声明在父类而非目标类。
+        ItemStack stored = ((IItemHandler) (Object) this).getStackInSlot(slotIndex);
         // 非空槽：完全保留 RSB 原语义（槽内同类栈上限 × 倍率），不改变升级倍率含义。
         if (!stored.isEmpty()) {
             return original;

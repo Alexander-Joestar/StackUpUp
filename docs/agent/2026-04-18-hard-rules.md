@@ -36,7 +36,7 @@
 ## 容量广告、Forge wrapper 与 remainder
 **当前实现**
 
-- `SlotLimitMixin` 在 `inventory.getInventoryStackLimit() > 0` 时把动态上限 clamp 到该值；非正值不走该 clamp，不能据此默认广告容量已被限制。`SlotItemHandlerMixin` 的 `getItemStackLimit` 现由 `StackLimitHooks.resolveItemHandlerSlotLimit` 按 `min(slotLimit, itemLimit)` 收敛（无 `Math.max` 分支），其 `getSlotStackLimit` 的独立动态上限注入已移除（T3 收敛，决策记录 §3.5）。
+- `SlotLimitMixin` 在 `inventory.getInventoryStackLimit() > 0` 时把动态上限 clamp 到该值；非正值不走该 clamp，不能据此默认广告容量已被限制。`SlotItemHandlerMixin` 的 `getItemStackLimit` 现由 `StackLimitHooks.resolveItemHandlerSlotLimit` 按 `min(slotLimit, itemLimit)` 收敛（无 `Math.max` 分支），其 `getSlotStackLimit` 的独立动态上限注入已移除（T3 收敛，决策记录 §3.5）。C2501 起该 mixin 不再 `@Shadow getSlotStackLimit`（MCP 名在生产 SRG 环境不存在，会让整个 mixin 加载失败），改经父类 `Slot` 静态类型调用，注入选择器同时声明 MCP/SRG 双名；详见 `docs/agent/c2501-obf-shadow-audit.md`。
 - 1.12.2 Forge 的 `EntityEquipmentInvWrapper` 源码显示：`insertItem` 先取得 `getStackLimit(slot, stack)`，该方法计算 `min(getSlotLimit(slot), stack.getMaxStackSize())`；真实写入只取可接受数量，并在超量时返回剩余 `ItemStack`，因此不能写成“该 wrapper 无余量必吞”。`getSlotLimit` 本体仍区分护甲槽 `1` 与手部槽 `64`；任何改动都必须核对 mixin 后的真实写入路径。
 - `resolveInventoryClampLimit` 仍有两个 `InventoryPlayerAddResourceMixin` 调用方：`canMergeStacks` 和 `addResource`。不得按“没有调用方”删除；改动前要逐一处理这两个场景。
 

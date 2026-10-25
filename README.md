@@ -11,7 +11,7 @@ English documentation: [README.en.md](README.en.md)
 ## 当前状态
 
 - 目标版本：Minecraft **1.12.2** + Forge **14.23.5.2847**
-- 当前版本：**0.2.5.1**
+- 当前版本：**0.2.6**
 - 规则系统：DSL v2，支持 `.su` 与带 `state` / `gate` 的 `.su.md`
 - 兼容层：[MixinBooter](https://github.com/CleanroomMC/MixinBooter) **11.17**（[CurseForge](https://www.curseforge.com/minecraft/mc-mods/mixin-booter)）+ [CleanMix](https://github.com/CleanroomMC/CleanMix) **0.7.2**；`IMixinConnector` 注册常驻 early/baseline 与按 mod presence 选择的普通 late Mixin 配置，并在库存容量扩展开启时加入独立 capacity 配置；`StackUpUpCore` 仅在启动开关开启且无冲突时注册窄范围 `InventoryStackLimitTransformer`，在类加载时把声明容量 getter 的实现者（含接口 default 方法与抽象基类的具体方法体）里的字面量 `64` 换成对调用时策略的查询；10.7 与旧 loader 仅为历史基线
 
@@ -80,11 +80,11 @@ English documentation: [README.en.md](README.en.md)
 - 三种 `set` 形式由**参数个数**决定语义，不从物品 ID 里的冒号数量推测 meta：`set <limit>` 取执行者的主手物品，主手为空时取副手，meta 来自该手持物品（控制台与命令方块没有手持物品，必须使用显式形式）；`set <item> <limit>` 等价于 `meta = 0`；`set <item> <meta> <limit>` 显式给出两者。
 - `<limit>` 必须 `>= 1`，`<meta>` 必须 `>= 0`，`<item>` 必须是已存在的注册名（如 `minecraft:egg`）；任一项不满足时命令直接报错，不做静默回退，也不写入任何值。写入值最终受 `general.maxStackSize` 约束。
 - `clear` 不带参数时清掉执行者手持物品对应的那一条（主手优先，空则副手），`clear <item> [meta]` 按显式 key 清除，缺省 meta 为 `0`；`list` 只列出当前缓存里的条目（注册名、meta、值）。
-- 覆盖只改变该 item+meta 的**已解析上限**，即 `ItemStack#getMaxStackSize()` / `Item#getItemStackLimit()` 走的那份缓存；它不修改库存容量 getter，也不新增任何写入路径分支，写入仍走既有 resolver。**抬高物品上限并不等于「任何 64 上限容器都能多装」**：写入上限里**库存上限那一侧**按站点由两个 resolver 分别给出，最终结果还被 slot 侧上限一起夹住。多数站点走带 `target` 的 `StackLimitHooks.resolveInventoryWriteLimit` 重载（`InventoryWriteLimitMixin`、`ContainerInsertHooks.resolveLimit`、`SlotLimitMixin` → `resolvePlacementSlotLimit` 都传接收端），该重载只对 `NATIVE64_WRITER_CAPABILITY_TARGETS` 里已登记的原版类（`InventoryPlayer`、`TileEntityChest`、`TileEntityDispenser`、`TileEntityShulkerBox`、`TileEntityBrewingStand`）在接收端报告 64 时改用 `min(general.maxStackSize, 物品上限)`；除此之外，包括报告 64 的第三方容器，结果都是 `min(库存上限, 物品上限)`，仍被卡在 64。此外，容量 getter 已被容量扩展转换、不再报告 64 的容器按转换后的实际上限放行。玩家背包的合并与拾取路径（`canMergeStacks`、`addResource`）走的是另一个 resolver `StackLimitHooks.resolveInventoryClampLimit`：它不查 `NATIVE64_WRITER_CAPABILITY_TARGETS`，在容量扩展启用时直接返回 `min(该 getter 报告的上限, 物品上限)`，因此这条路径的放宽来自「getter 已被容量扩展转换、不再报告 64」，与 5 类登记表无关。举例：`cache set minecraft:egg 256` 之后塞进一个未变换、报告 64 的第三方容器，写入上限仍是 64，不会多装；塞进箱子、潜影盒走上述 native-64 路径放宽，塞进玩家背包则按已被转换的 getter 放宽。这与用规则把上限设高是**同一条既有行为**，不是 cache 命令新开的能力，本文也不据此重新判定任何容量站点的安全性（仍按各站点证据逐条判定）。
+- 覆盖只改变该 item+meta 的**已解析上限**，即 `ItemStack#getMaxStackSize()` / `Item#getItemStackLimit()` 走的那份缓存；它不修改库存容量 getter，也不新增任何写入路径分支，写入仍走既有 resolver。**抬高物品上限并不等于「任何 64 上限容器都能多装」**：写入上限里**库存上限那一侧**按站点由两个 resolver 分别给出，最终结果还被 slot 侧上限一起夹住。多数站点走带 `target` 的 `StackLimitHooks.resolveInventoryWriteLimit` 重载（`InventoryWriteLimitMixin`、`ContainerInsertHooks.resolveLimit`、`SlotLimitMixin` → `resolvePlacementSlotLimit` 都传接收端），该重载只对 `NATIVE64_WRITER_CAPABILITY_TARGETS` 里已登记的原版类（`InventoryPlayer`、`TileEntityChest`、`TileEntityDispenser`、`TileEntityShulkerBox`、`TileEntityBrewingStand`）在接收端报告 64 时改用 `min(general.maxStackSize, 物品上限)`；除此之外，包括报告 64 的第三方容器，结果都是 `min(库存上限, 物品上限)`，仍被卡在 64。此外，容量 getter 已被容量扩展转换、报告扩容量而非 64 的容器按转换后的实际上限放行。玩家背包的合并与拾取路径（`canMergeStacks`、`addResource`）走的是另一个 resolver `StackLimitHooks.resolveInventoryClampLimit`：它不查 `NATIVE64_WRITER_CAPABILITY_TARGETS`，在容量扩展启用时直接返回 `min(该 getter 报告的上限, 物品上限)`，因此这条路径的放宽来自「getter 已被容量扩展转换、报告扩容量而非 64」，与 5 类登记表无关。举例：`cache set minecraft:egg 256` 之后塞进一个未变换、报告 64 的第三方容器，写入上限仍是 64，不会多装；塞进箱子、潜影盒走上述 native-64 路径放宽，塞进玩家背包则按已被转换的 getter 放宽。这与用规则把上限设高是**同一条既有行为**，不是 cache 命令新开的能力，本文也不据此重新判定任何容量站点的安全性（仍按各站点证据逐条判定）。
 - **生命周期：值随时可能消失。** 写入目标是现有的已解析上限内容缓存 `resolvedItemLimitCache`：`/stackupup reload` 成功发布新快照时会换新规则服务实例，缓存按服务 epoch 整表清空；任何规则快照替换或矿辞索引替换走同一入口，含 `state set` 触发的自动 reload 以及服务端启动（`FMLServerStartedEvent`）时的生命周期 reload。只有内存副本，没有持久化，服务端进程结束（含重启）后不会恢复，要长期生效请写规则文件。（反过来不成立：reload 若因规则文件解析错误而未发布新快照，运行态和缓存都不变，此时的覆盖值仍在，但这不是它可以依赖的保留承诺。）
-- **这是服务端缓存，没有同步通道。** 命令只注册在服务端命令表，也只作用于该服务端实例；没有把覆盖值发给客户端的网络包。专用服务器上客户端是另一个进程，客户端显示的堆叠上限仍由**客户端自己加载的规则**决定，不会因为这条命令而改变：要让显示对得上，只能在客户端侧写相同规则。单人/内置服务器里客户端与服务端共用一个 JVM，因而共用同一份静态缓存，显示可能跟着变化，但那是共享内存的结果，不是网络同步。清表的时机两侧不同：单人游戏里重进世界会启动新的集成服务器，缓存随之清空；专用服务器上服务端缓存只在重启或显式 `/stackupup reload` 时清空，而客户端进程只在启动时加载一次规则，重进世界并不会让它重新加载。所以两侧最终都会回到各自规则算出的值——那是“覆盖值消失（或从未同步）后的自然结果”，不是把覆盖值同步过去。不要把这个命令写成“已同步”。
+- **这是服务端缓存，没有同步通道。** 命令只注册在服务端命令表，也只作用于该服务端实例；没有把覆盖值发给客户端的网络包。专用服务器上客户端是另一个进程，客户端显示的堆叠上限仍由**客户端自己加载的规则**决定，不会因为这条命令而改变：要让显示对得上，只能在客户端侧写相同规则。单人/内置服务器里客户端与服务端共用一个 JVM，因而共用同一份静态缓存，显示可能跟着变化，但那是共享内存的结果，不是网络同步。清表的时机两侧不同：单人游戏里重进世界会启动新的集成服务器，缓存随之清空；专用服务器上服务端缓存只在重启或显式 `/stackupup reload` 时清空，而客户端进程只在启动时加载一次规则，重进世界并不会让它重新加载。两侧最终都会回到各自规则算出的值，那是“覆盖值消失（或从未同步）后的自然结果”，不是把覆盖值同步过去。不要把这个命令写成“已同步”。
 
-若 `config/stackupup/main.su` 尚不存在而旧 `config/stackupup-rules.su` 存在，首次 DSL `reload` 会把旧文件纳入 legacy fallback 并创建主文件；此后 `reload` 可能不再加载旧文件，其中的规则可能不再生效，迁移行为仍未定型。
+若 `config/stackupup/main.su` 尚不存在而旧 `config/stackupup-rules.su` 存在，首次 DSL `reload` 会把旧文件纳入 legacy fallback 并创建主文件；此后 `reload` 可能跳过旧文件，其中的规则可能不生效，迁移行为仍未定型。
 
 ## DSL 示例
 
@@ -106,7 +106,7 @@ tab = buildingBlocks -> 256
 
 `material` 是可选匹配字段，仅在 GregTech 已加载且物品可解析出 GT material 时有值；GT 未加载、解析失败或非 GT 材料物品时，所有 `material` 条件（含 `!=` 与列表匹配）都不命中。请使用 material registry name：GT 原生材料可写 `steel` 这类名称，需跨 mod 精确区分时用 `modid:name` 格式；不在示例中列未经验证的具体材料。它不表示支持所有 GT 物品。
 
-`category` 字段曾短暂出现，但 1.12.2 下不再需要，建议不要使用；例如 `category = potion -> 32`、`category = enchanted_book -> 16`。
+`category` 字段在 1.12.2 下不需要，建议不要使用；例如 `category = potion -> 32`、`category = enchanted_book -> 16`。
 
 ## 客户端显示
 
@@ -119,15 +119,15 @@ tab = buildingBlocks -> 256
 启动一次游戏或服务端后，配置文件为 `config/stackupup.cfg`；配置 GUI 和文件中的分组结构一致。`/stackupup reload` 不会重新读取启动期的库存容量开关或黑名单；修改这两项后必须重启。
 
 - `general.maxStackSize`：全局兼容最大堆叠上限，默认 `64`；规则结果和兼容入口都不会超过这个值。
-- `compat.vanilla.craftingSlotLimit`：工作台网格与合成结果槽上限，默认 `64`。`0` 保持原版/默认行为，大于 `0` 使用指定上限。这主要是性能（Performance）设置：按住 Shift 批量合成极大堆叠可能造成严重卡顿，不是平衡开关。实际上限还会受 `general.maxStackSize` 与物品/配方限制收紧。
-- `compat.nuclearcraft` 不再提供改物品堆叠上限的配置项。NuclearCraft 的速度/能量升级（`nuclearcraft:upgrade@0` / `@1`）默认上限是 64；用了 `item = * -> 256` 这类通配规则后它们也会一起被放大，需要保留原上限时请自己写 `item = nuclearcraft:upgrade@0 -> 64` 和 `item = nuclearcraft:upgrade@1 -> 64`，并放在通配规则之后。范例与原理见 [DSL 规则示例](docs/DSL-v2-%E8%A7%84%E5%88%99%E7%A4%BA%E4%BE%8B.md#通配规则会放大模组自己声明的小上限)。这里移除的是物品上限配置，NuclearCraft 的槽位容量由容量扩展处理，与物品上限不是同一件事。
+- `compat.vanilla.craftingSlotLimit`：工作台网格与合成结果槽上限，默认 `64`。`0` 保持原版/默认行为，大于 `0` 使用指定上限；设为 `0` 时 `mixins.stackupup.crafting.early.json` 整份配置不入队，`VanillaCraftingInventoryLimitMixin` 不注册，其方法体不参与类转换。该值在 coremod 阶段从 `config/stackupup.cfg` 读取，改动后需重启。这主要是性能（Performance）设置：按住 Shift 批量合成极大堆叠可能造成严重卡顿，不是平衡开关。实际上限还会受 `general.maxStackSize` 与物品/配方限制收紧。
+- `compat.nuclearcraft` 没有改物品堆叠上限的配置项。NuclearCraft 的速度/能量升级（`nuclearcraft:upgrade@0` / `@1`）默认上限是 64；用了 `item = * -> 256` 这类通配规则后它们也会一起被放大，需要保留原上限时请自己写 `item = nuclearcraft:upgrade@0 -> 64` 和 `item = nuclearcraft:upgrade@1 -> 64`，并放在通配规则之后。范例与原理见 [DSL 规则示例](docs/DSL-v2-%E8%A7%84%E5%88%99%E7%A4%BA%E4%BE%8B.md#通配规则会放大模组自己声明的小上限)。物品上限配置的移除不影响 NuclearCraft 的槽位容量，后者由容量扩展处理。
 - `compat.inventoryExpansion.enabled`：启动期库存容量扩展开关，默认 `true`（新/缺失配置采用 broad-default；已有配置中的显式 `false` 保持关闭）；显式 `false` 仅作为重启时的紧急回退。开启时注册结构化容量 getter transformer（命中声明 `IInventory` / `IItemHandler` / `Slot` 容量 getter 的实现者，含接口 default 方法与抽象基类的具体方法体）并加入可选 capacity Mixin 配置；关闭时跳过这些可选容量扩展。它不会关闭 ItemStack 规则、常驻 early/baseline 配置、普通 late 配置，或 `mixins.stackupup.baseline.early.json` 中调用 `resolveInventoryWriteLimit` 的专用 `InventoryWriteLimitMixin` 写入安全路径；`modIds` 也不会停用该 Mixin。
 - `debug.mergeLimitTrace`：诊断开关，默认 `false`。只在复现单个问题时逐次记录容器合并的槽位上限解析，不改变解析结果，日常游玩保持关闭。
 - `compat.inventoryStackLimitBlacklist.modIds`：仅对列出的 Mod 做选择性容量屏蔽，并跳过它的 capacity late 配置；空列表是 no-op。可用 `/stackupup inspect` 输出的候选作复核起点，但不是安全证明。
 
 黑名单只依据 Forge `ownedPackages` 的精确包边界匹配实际接收端或受支持的公开 owner；仅继承被列入的父类或实现其接口，不会自动排除未列出的 addon。共享实例无公开 owner、私有 delegate 与 receiverless 构造路径仍可能是 UNKNOWN。已加载但没有可归属包的 Mod 会使启动检查失败；未加载的 Mod ID 记录无效果。不要把它当作整 Mod 关闭开关。MixinBooter 的 `general.blacklistedConfigs` 则会停用整个所列配置（其中可能含安全 Mixin），不是 capacity-only 黑名单。
 
-**`getSlotLimit` 的粒度注记：** `getSlotLimit(int)` 只影响广告面，真实写入读的是库存自己的 `getInventoryStackLimit()`。常见情况下两者同值（同一个兼容上限被改写到两条 lane），但黑名单按 owned package 匹配，wrapper 与它承载的库存可能分属不同 Mod——例如 McJtyLib 的 `NullSidedInvWrapper` / `FacedSidedInvWrapper` 与 RFTools 的 `ItemFilterInvWrapper` 写死 `return 64;` 且零转发，承载它们的库存也在 `mcjty.rftools.*` 下同样写着字面 64。**此时只拉黑库存所在的 Mod（`rftools`）而不拉黑 wrapper 所在的 Mod（`mcjtylib`），会出现「广告大于真实」**：余量显示偏高、多几次白跑的插入尝试，但不丢物。要避免就同时拉黑两个 Mod。这条来自源码、生产 jar 字节码与调用方代码，不是运行时验证结论。
+**`getSlotLimit` 的粒度注记：** `getSlotLimit(int)` 只影响广告面，真实写入读的是库存自己的 `getInventoryStackLimit()`。常见情况下两者同值（同一个兼容上限被改写到两条 lane），但黑名单按 owned package 匹配，wrapper 与它承载的库存可能分属不同 Mod，例如 McJtyLib 的 `NullSidedInvWrapper` / `FacedSidedInvWrapper` 与 RFTools 的 `ItemFilterInvWrapper` 写死 `return 64;` 且零转发，承载它们的库存也在 `mcjty.rftools.*` 下同样写着字面 64。**此时只拉黑库存所在的 Mod（`rftools`）而不拉黑 wrapper 所在的 Mod（`mcjtylib`），会出现「广告大于真实」**：余量显示偏高、多几次白跑的插入尝试，但不丢物。要避免就同时拉黑两个 Mod。这条来自源码、生产 jar 字节码与调用方代码，不是运行时验证结论。
 
 ## 兼容性
 
@@ -135,7 +135,7 @@ StackUpUp 对遵循原版堆叠语义的模组通常直接生效；对自行写�
 
 核心安全原则：**对外广告容量不能大于真实写入容量。** 未知 `IItemHandler` 实现不做动态扩容；即使其 `getSlotLimit()` 字面返回 64，也不能据此证明真实写入容量可以扩大，否则 vanilla 可能投入超出库存真实承受能力的物品，触发截断、吞物品或与模组溢出逻辑冲突。
 
-当前架构包含窄范围 coremod getter transformer 与分层 Mixin。`StackUpUpCore` 仅在 `compat.inventoryExpansion.enabled=true` 且无冲突时注册 `InventoryStackLimitTransformer`：它按继承关系命中声明 `IInventory` / `IItemHandler` / `Slot` 容量 getter 的实现者（不限命名空间，原版具体类同样命中），只把这些类容量 getter 里的字面量 `64` 换成对调用时策略的查询——**接口 default 方法与抽象基类里的具体方法体同样会被改写**，未覆写该 getter 的实现者/子类由此自动继承扩容量；方法级跳过 abstract/native/static 声明，另外排除本 Mod 包与由 `compat.vanilla.craftingSlotLimit` 托管的 `InventoryCrafting` / `InventoryCraftResult`；这不是已移除的广泛 dynamic ASM 替换层，也不改写写入方法。`StackUpUpMixinConnector` 经 `IMixinConnector` 始终加载 ordinary early / baseline early 配置，按 Mod presence 加载 ordinary late 配置；仅容量开关开启时才加入 `mixins.stackupup.capacity.early.json` 与 `mixins.stackupup.capacity.late.*.json`，`modIds` 只跳过所列 Mod 的 capacity late 配置。
+当前架构包含窄范围 coremod getter transformer 与分层 Mixin。`StackUpUpCore` 仅在 `compat.inventoryExpansion.enabled=true` 且无冲突时注册 `InventoryStackLimitTransformer`：它按继承关系命中声明 `IInventory` / `IItemHandler` / `Slot` 容量 getter 的实现者（不限命名空间，原版具体类同样命中），只把这些类容量 getter 里的字面量 `64` 换成对调用时策略的查询，**接口 default 方法与抽象基类里的具体方法体同样会被改写**，未覆写该 getter 的实现者/子类由此自动继承扩容量；方法级跳过 abstract/native/static 声明，另外排除本 Mod 包与由 `compat.vanilla.craftingSlotLimit` 托管的 `InventoryCrafting` / `InventoryCraftResult`；这不是已移除的广泛 dynamic ASM 替换层，也不改写写入方法。`StackUpUpMixinConnector` 经 `IMixinConnector` 始终加载 ordinary early / baseline early 配置，按 Mod presence 加载 ordinary late 配置；仅容量开关开启时才加入 `mixins.stackupup.capacity.early.json` 与 `mixins.stackupup.capacity.late.*.json`，`modIds` 只跳过所列 Mod 的 capacity late 配置。
 
 以下是 Connector 中已登记的部分 late 模块（ordinary 与 capacity 两类配置分开登记）；目标 Mod 存在时才排队，注册不等于真实写入路径已验证：
 
@@ -158,9 +158,12 @@ StackUpUp 对遵循原版堆叠语义的模组通常直接生效；对自行写�
 - [Immersive Engineering](https://github.com/BluSunrize/ImmersiveEngineering)（[CurseForge](https://www.curseforge.com/minecraft/mc-mods/immersive-engineering)）
 - [RFTools](https://github.com/McJtyMods/RFTools)（[CurseForge](https://www.curseforge.com/minecraft/mc-mods/rftools)）
 
-- IC2 Classic：`mixins.stackupup.late.ic2classic.json` 是 Mod 在场时加载的 ordinary 配置，其中 `SlotBaseMixin` 将报告的槽位上限收敛到原生 64；它不受容量开关或 `modIds` 中 `ic2` 的影响。capacity 表里与 IC2 相关的只有 `mixins.stackupup.capacity.late.ic2.json`（登记 modId `ic2`），并不存在 `mixins.stackupup.capacity.late.ic2classic.json` 这个文件。
-- Mystical Agriculture：**0.2.5.1 起没有独立的 capacity 配置**——`mixins.stackupup.capacity.late.mysticalagriculture.json` 与 `MysticalAgricultureInventoryLimitMixin` 已删除，配置表里也没有 ordinary 配置。原来的目标是抽象基类 `TileEssenceReprocessor`：它 `implements ISidedInventory`，getter 体是纯字面量 `bipush 64`，6 个具体再处理器子类（Inferium/Intermedium/Prudentium/Superium/Supremium/Ultimate）都不重写它，所以结构化 transformer 本来就已经覆盖这条路径，那条 Mixin 只是重复登记。删除后容量改由 transformer 提供，**行为不变**；写入侧 `setInventorySlotContents` 落盘前仍用同一个 getter 夹取，未改动也无需改动。维护者此前已在实机测试 6 台精华再处理器、未复现放入超量物品的问题，该实机结论仍只覆盖这条路径。
-- RFTools（0.2.5.1 新增）：只有一条 capacity 配置 `mixins.stackupup.capacity.late.rftools.json`（登记 modId `rftools`），没有 ordinary 配置。**容量的读侧主要靠公共改写**：Modular Storage、Storage Scanner 等容器的容量来自 `mcjty.lib.container.DefaultSidedInventory` 的接口 default `getInventoryStackLimit()`（字面 `return 64;`），transformer 现在会改写接口 default 方法体，实现者自动继承扩容量，因此没有逐类登记它们的容器类。**唯一的显式补丁是安全性的**：`StorageScannerTileEntity#update` 把未注入完的余量写回输入槽时，`InventoryHelper.setInventorySlotContents(stackLimit, index, stack)` 的第一个参数是上限而非槽位下标，`McJtyLib` 会就地把 `stack` 截断到该上限，于是没有可路由存储时放入 >64 会在下一帧被截断并丢掉超出部分。`RftoolsStorageScannerLimitMixin` 用 `@ModifyArg(index = 0)` 把该参数换成 receiver 自己的 `getInventoryStackLimit()`，不改写任何写入方法。**该修复已由维护者实机确认**，实机只覆盖这一条路径。
+- IC2 Classic：`mixins.stackupup.late.ic2classic.json` 是 Mod 在场时加载的 ordinary 配置，其中 `SlotBaseMixin` 将报告的槽位上限限制在原生 64；它不受容量开关或 `modIds` 中 `ic2` 的影响。capacity 表里与 IC2 相关的只有 `mixins.stackupup.capacity.late.ic2.json`（登记 modId `ic2`），并不存在 `mixins.stackupup.capacity.late.ic2classic.json` 这个文件。
+- Mystical Agriculture：**0.2.5.1 起没有独立的 capacity 配置**：`mixins.stackupup.capacity.late.mysticalagriculture.json` 与 `MysticalAgricultureInventoryLimitMixin` 都不在仓库内，配置表里也没有 ordinary 配置。曾登记的目标是抽象基类 `TileEssenceReprocessor`：它 `implements ISidedInventory`，getter 体是纯字面量 `bipush 64`，6 个具体再处理器子类（Inferium/Intermedium/Prudentium/Superium/Supremium/Ultimate）都不重写它，所以结构化 transformer 覆盖这条路径，那条 Mixin 只是重复登记，容量由 transformer 提供，**行为不变**；写入侧 `setInventorySlotContents` 写入前仍用同一个 getter 夹取，未改动也无需改动。维护者已在实机测试 6 台精华再处理器、未复现放入超量物品的问题，该实机结论仍只覆盖这条路径。
+- RFTools（0.2.5.1）：只有一条 capacity 配置 `mixins.stackupup.capacity.late.rftools.json`（登记 modId `rftools`），没有 ordinary 配置。**容量的读侧主要靠公共改写**：Modular Storage、Storage Scanner 等容器的容量来自 `mcjty.lib.container.DefaultSidedInventory` 的接口 default `getInventoryStackLimit()`（字面 `return 64;`），transformer 会改写接口 default 方法体，实现者自动继承扩容量，因此没有逐类登记它们的容器类。**唯一的显式补丁是安全性的**：`StorageScannerTileEntity#update` 把未注入完的余量写回输入槽时，`InventoryHelper.setInventorySlotContents(int stackLimit, int index, ItemStack stack)` 的第一个参数是一个上限值，方法在写入槽位后用该值夹取 `stack` 的数量，于是没有可路由存储时放入 >64 会在下一帧被截断并丢掉超出部分。`RftoolsStorageScannerLimitMixin` 用 `@ModifyArg(index = 0)` 把该参数换成 receiver 自己的 `getInventoryStackLimit()`，不改写任何写入方法。**该修复已由维护者实机确认**，实机只覆盖这一条路径。
+- libnine（0.2.6 新增）：`mixins.stackupup.capacity.late.libnine.json`，唯一目标 `L9AspectSlot`。容量单一来源是无参 `getSlotLimit()I`：Forge 的 `getSlotLimit(int)` 只转发它，`setStackInSlot` 的写入后夹取与 `insertItem` 的空槽/合并容量也都读同一个 getter，所以改这一处同时抬高广告值与真实写入上限。`InventoryStackLimitTransformer` 只认 `getSlotLimit` 的 `(I)I` descriptor，字面量却写在它不支持的无参重载里，因此这条路径不能只靠 transformer。结果取 `min(兼容上限, 127)`：libnine 的 `ByteUtils` 用有符号单字节写物品数量，`L9AspectSlot#serBytes` 走该通道，128 以上会写成负 byte 或在读取侧截断，127 是该格式的无损上界。其余直接用 `ByteUtils` 序列化物品栈的 libnine 消费者不受本约束，上限仍由各自 getter 决定。
+- bdlib（0.2.6 新增）：`mixins.stackupup.capacity.late.bdlib.json`，覆盖 `SimpleInventory`、`DataSlotInventory`、`InventoryItemAdapter` 与抽象类 `TileBaseProcessor` 四个类。这四类由 scalac 生成的 `getInventoryStackLimit()` 转发体只是 `invokestatic BaseInventory$class.getInventoryStackLimit`，自身没有 `BIPUSH 64`；字面量在伴生静态 helper 里，而 helper 既不实现 `IInventory` 也不在 transformer 的改写范围，所以 transformer 无法覆盖这条路径。mixin 只对 `original == 64` 生效：`getInventoryCompatibilityStackSize` 内部先做 receiver 黑名单判定，再走 `InventoryStackLimitHook.resolveInventoryStackLimit`，显式返回更小上限的子类不受影响。bdlib 自身的 setter 只做赋值、不按上限二次截断，抬高该 getter 不会造成广告容量大于真实写入容量。
+- Retro Sophisticated Backpacks（0.2.6 新增）：`mixins.stackupup.capacity.late.retrosophisticatedbackpacks.json`，目标 `BackpackItemStackHandler#getStackLimit(int, ItemStack)`。未打补丁时的返回值是 `槽内已有栈的上限 × 升级倍率`，空槽时槽内是 `ItemStack.EMPTY`，落到 `Items.AIR` 的 64，于是空槽容量恒为 `64 × 倍率`，而 GUI 广告面是 `物品解析上限 × 倍率`，两侧乘同一个倍率相消，只要存在有效上限大于 64 的物品就违反广告不高于真实写入的约束。mixin 只在空槽时把乘法的左操作数换成传入物品的动态上限，得到「空槽容量 = 传入物品动态上限 × 背包升级倍率」，非空槽完全保留原返回值，升级倍率语义不变。倍率从原值取商得到，不读 `BackpackWrapper` 字段，也不硬编码 64。父类 `getSlotLimit` 侧的广告面差值不属于本 mixin 职责。
 - Farmer's Delight Legacy：没有独立 Mixin 配置。其 Basket、Cabinet、Cooking Pot、Skillet 等具体 `IInventory` 实现只返回字面量 `64`，由上面的结构化 transformer 在类加载时改写；这不表示覆盖该 Mod 的所有库存或证明其真实写入路径。
 
 以上是源码中的注册和目标范围，不是第三方运行时验证或全面兼容承诺。
@@ -192,12 +195,13 @@ mixins.stackupup.late.ic2classic.json
 mixins.stackupup.late.nuclearcraft.json
 ```
 
-另注册 16 个 capacity late 配置（`capacityModules` 16 条）。两套表分开登记、不是一一对应，且 capacity 配置仅在容量扩展开启时加入：
+另注册 19 个 capacity late 配置（`capacityModules` 19 条）。两套表分开登记、不是一一对应，且 capacity 配置仅在容量扩展开启时加入：
 
 ```
 mixins.stackupup.capacity.late.actuallyadditions.json
 mixins.stackupup.capacity.late.ae2.json
 mixins.stackupup.capacity.late.ae2supergiant.json
+mixins.stackupup.capacity.late.bdlib.json
 mixins.stackupup.capacity.late.brandonscore.json
 mixins.stackupup.capacity.late.colossalchests.json
 mixins.stackupup.capacity.late.cyclopscore.json
@@ -205,10 +209,12 @@ mixins.stackupup.capacity.late.enderio.json
 mixins.stackupup.capacity.late.ic2.json
 mixins.stackupup.capacity.late.immersiveengineering.json
 mixins.stackupup.capacity.late.integrateddynamics.json
+mixins.stackupup.capacity.late.libnine.json
 mixins.stackupup.capacity.late.limelib.json
 mixins.stackupup.capacity.late.mantle.json
 mixins.stackupup.capacity.late.nuclearcraft.json
 mixins.stackupup.capacity.late.refinedstorage.json
+mixins.stackupup.capacity.late.retrosophisticatedbackpacks.json
 mixins.stackupup.capacity.late.rftools.json
 mixins.stackupup.capacity.late.techreborn.json
 ```
@@ -242,7 +248,7 @@ mixins.stackupup.capacity.late.techreborn.json
 - Gradle wrapper 还是 9.4.0；升级影响整个构建，要改再说。
 - `cursegradle` 插件还挂在 `build.gradle.kts:17`；移除会影响发布流程。
 - `idea-ext` 还是 1.1.7，能升但收益不大。
-- `asm`/`guava`/`gson` 三个 annotationProcessor（`build.gradle.kts:57-59`）**别删**——CleanMix 0.7.2 是 MixinBooter 11.17 生成 refmap 必需的，删了 refmap 就没了。
+- `asm`/`guava`/`gson` 三个 annotationProcessor（`build.gradle.kts:57-59`）**别删**：CleanMix 0.7.2 是 MixinBooter 11.17 生成 refmap 必需的，删了 refmap 就没了。
 
 ## 来源
 

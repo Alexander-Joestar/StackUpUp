@@ -2,6 +2,56 @@
 
 中文在前，英文在后，每个版本内分块；英文块以 `### English` 标题引出，其内部子节使用四级标题。
 
+## 0.2.6
+
+这一版补上三类此前卡在 64 的模组容器，修好一个在生产环境里一直没生效的补丁，另外带来一条临时调试命令、一处规则运算的修正，以及启动期少加载一份配置。
+
+### 核心变化
+
+- libnine 的 `L9AspectSlot` 槽位现在能超过 64。libnine 自己用有符号单字节把物品数量写进服务端到客户端的同步包，超过 127 会让客户端收到的数量变成负数或 0，之后再回写服务端就会出现错值，所以这一类额外压到 127，其他容器不受影响。
+- bdlib 的四个库存类（`SimpleInventory`、`DataSlotInventory`、`InventoryItemAdapter`、`TileBaseProcessor`）现在能超过 64。它们的上限写在 Scala trait 的静态方法里，公共改写覆盖不到，这一版单独处理。
+- Retro Sophisticated Backpacks 的背包现在按放入物品自己的上限收货。修复前空槽容量恒为 64 × 升级倍率，与放进什么物品无关，于是能放 256 的物品在 GUI 里显示 256 × 倍率而实际只收 64 × 倍率。这条兼容由本版首次提供，取值不依赖 `@Shadow`。
+- 新增 `/stackupup cache set|clear|list`，用于临时覆盖单个物品的已解析上限。需要权限等级 4，只写内存，`reload` 和重启都会清空，它不是新的规则来源；`cache list` 的输出可以直接粘进规则文件。
+- `compat.vanilla.craftingSlotLimit = 0` 时工作台槽位的专用补丁不再注册，启动期少加载一份配置。对玩家行为与之前一致，改动该值仍然需要重启。
+- 修复 `SlotItemHandlerMixin` 在生产环境一直没生效的问题：它靠 `@Shadow` 取槽位上限，生产环境里解析不到目标成员，类加载时抛异常导致注入全部失效。现已改成不依赖 `@Shadow` 的取值方式。
+- 规则里的加、减、乘不再整数回绕：结果超出 int 范围时停在边界值上。
+- 优化了启动时间和性能。
+
+### 兼容
+
+- 新增的兼容都由模组是否存在触发，未安装对应模组时不注册、不报错。
+- 容量黑名单与总开关的行为不变：`compat.inventoryStackLimitBlacklist.modIds` 列出某个模组时，这些补丁对它同样跳过。
+- `/stackupup cache` 只影响服务端自己算出的物品上限，不会发给客户端；专用服务器上客户端显示的堆叠上限仍由客户端加载的规则决定。
+
+### 移除
+
+- 移除了 NuclearCraft 升级物品的堆叠上限配置（`compat.nuclearcraft.speedUpgradeLimit` / `energyUpgradeLimit`）及配套的 `NuclearCraftUpgradeStackLimitMixin`、`NuclearCraftCompat`。这类配置只能整体覆盖两种升级的上限，无法在通配规则生效后单独保留某个物品的原上限；需要保留时请改用规则 `item = nuclearcraft:upgrade@0 -> 64` 与 `item = nuclearcraft:upgrade@1 -> 64`，放在通配规则之后。NuclearCraft 的槽位/库存容量与不吞物品两个补丁不受影响。
+
+### English
+
+This release brings three more modded container families past 64, fixes one patch that had never applied in production, and adds a temporary debugging command, a rule-arithmetic fix, and one config that is no longer loaded at startup.
+
+#### Core changes
+
+- libnine's `L9AspectSlot` now holds more than 64. libnine writes the item count into the server-to-client sync packet as a signed single byte, so anything above 127 makes the client read a negative or zero count, and writing that value back to the server then leaves a wrong count; this one case is therefore additionally capped at 127, and other containers are unaffected.
+- bdlib's four inventory classes (`SimpleInventory`, `DataSlotInventory`, `InventoryItemAdapter`, `TileBaseProcessor`) now hold more than 64. Their limit lives in a static method of a Scala trait that the shared rewrite cannot reach, so it is handled separately here.
+- Retro Sophisticated Backpacks now uses the limit of the item being inserted. Before this fix an empty slot always held 64 × the upgrade multiplier regardless of the item, so an item with a limit of 256 showed room for 256 × the multiplier while only 64 × the multiplier actually fit. This compatibility is new in this release, and it reads its values without `@Shadow`.
+- Added `/stackupup cache set|clear|list` for temporarily overriding the resolved limit of a single item. It needs permission level 4, only writes memory, and is cleared by `reload` and by a restart; it is not a new rule source, and the output of `cache list` can be pasted straight into a rule file.
+- With `compat.vanilla.craftingSlotLimit = 0` the crafting-slot patch is no longer registered, so one config is not loaded at startup. What players see is the same as before, and changing the value still requires a restart.
+- Fixed `SlotItemHandlerMixin`, which had never applied in production: it read the slot limit through `@Shadow`, production could not resolve the target member, and class loading threw so every injection was dropped. It now reads the value without `@Shadow`.
+- Rule addition, subtraction and multiplication no longer wrap around: a result outside the int range stops at the boundary.
+- Improved startup time and performance.
+
+#### Compatibility
+
+- Every new compatibility is triggered by the mod being present; without the mod nothing is registered and nothing errors.
+- The capacity blacklist and the master switch behave as before: when `compat.inventoryStackLimitBlacklist.modIds` lists a mod, these patches are skipped for it as well.
+- `/stackupup cache` only affects the item limits the server resolves and is not sent to clients; on a dedicated server the stack limits the client shows still come from the rules that client loaded.
+
+#### Removed
+
+- Removed the NuclearCraft upgrade item stack-limit settings (`compat.nuclearcraft.speedUpgradeLimit` / `energyUpgradeLimit`) together with `NuclearCraftUpgradeStackLimitMixin` and `NuclearCraftCompat`. Such settings could only override both upgrade types wholesale and had no way to keep one item's original limit once a wildcard rule applied; use the rules `item = nuclearcraft:upgrade@0 -> 64` and `item = nuclearcraft:upgrade@1 -> 64` after the wildcard rule instead. The NuclearCraft slot/inventory capacity patch and the no-cull/no-drop patch are unaffected.
+
 ## 0.2.5.1
 
 这是一版修复：上一版「让容器自己报出真实容量」的做法漏掉了把 `64` 写在接口默认方法与抽象基类里的那一类容器，它们仍然卡在 64；同一条路径上还修掉了一处「扩容看着生效、实际会把超量部分截断丢掉」的问题。
@@ -19,12 +69,11 @@
 - RFTools 只新增一个安全补丁，打在它唯一会主动截断余量的位置上；其余容器靠公共的容量读侧改写自动覆盖，没有逐类登记。
 - 少数确实冲突的模组仍可用 `compat.inventoryStackLimitBlacklist.modIds` 应急绕行；开关与名单的行为不变，改变后仍需重启。
 - 黑名单只让容量扩展跳过所列模组，不会关闭它们的其他兼容配置，也不会全局关掉其他模组。
-- 容量「广告面」的一个已知边界：`getSlotLimit` 只影响显示与余量判断，真实写入读的是库存自己的上限。若某个 wrapper 与它包装的库存分属两个 Mod（McJtyLib 与 RFTools 就是这种情况），只把库存所在的 Mod 加进黑名单会让 wrapper 继续广告扩容后的值，此时显示的余量大于实际能放进去的数量——不会丢物，只是多几次无用的插入尝试。需要时把两个 Mod 都加进名单。
+- 容量「广告面」的一个已知边界：`getSlotLimit` 只影响显示与余量判断，真实写入读的是库存自己的上限。若某个 wrapper 与它包装的库存分属两个 Mod（McJtyLib 与 RFTools 就是这种情况），只把库存所在的 Mod 加进黑名单会让 wrapper 继续广告扩容后的值，此时显示的余量大于实际能放进去的数量，不会丢物，只是多几次无用的插入尝试。需要时把两个 Mod 都加进名单。
 
 ### 内部清理
 
 - 删掉了 Mystical Agriculture 精华再处理器的那条专用补丁：它的目标基类本来就由通用容量补丁覆盖，那条补丁只是重复登记。**6 台机器的行为不变**（0.2.5 里的扩容能力保留），此处不涉及任何功能增减。
-- 移除了 NuclearCraft 升级物品的堆叠上限配置（`compat.nuclearcraft.speedUpgradeLimit` / `energyUpgradeLimit`）及配套的 `NuclearCraftUpgradeStackLimitMixin`、`NuclearCraftCompat`。这类配置只能整体覆盖两种升级的上限，无法在通配规则生效后单独保留某个物品的原上限；需要保留时请改用规则 `item = nuclearcraft:upgrade@0 -> 64` 与 `item = nuclearcraft:upgrade@1 -> 64`，放在通配规则之后。NuclearCraft 的槽位/库存容量与不裁不丢两个补丁不受影响。
 
 ### English
 
@@ -43,12 +92,11 @@ This is a fix release: the previous "let containers report their own real capaci
 - RFTools gets exactly one safety patch, at the only place where it actively truncates the leftover; every other container follows from the shared capacity-read-side rewrite, with no per-class registration.
 - A mod that genuinely conflicts can still be added to `compat.inventoryStackLimitBlacklist.modIds` as an emergency bypass; the switch and the list behave as before and still require a restart.
 - The blacklist only makes capacity expansion skip the listed mods; it does not disable their other compatibility configs and does not switch off other mods globally.
-- One known edge on the advertised side: `getSlotLimit` only affects display and free-space checks, while real writes read the inventory's own limit. When a wrapper and the inventory it wraps belong to two different mods (McJtyLib and RFTools are such a pair), adding only the inventory's mod to the blacklist leaves the wrapper advertising the expanded value, so the reported free space is larger than what actually fits — no items are lost, it just costs a few pointless insert attempts. Add both mods to the list when that matters.
+- One known edge on the advertised side: `getSlotLimit` only affects display and free-space checks, while real writes read the inventory's own limit. When a wrapper and the inventory it wraps belong to two different mods (McJtyLib and RFTools are such a pair), adding only the inventory's mod to the blacklist leaves the wrapper advertising the expanded value, so the reported free space is larger than what actually fits; no items are lost, it just costs a few pointless insert attempts. Add both mods to the list when that matters.
 
 #### Internal cleanup
 
-- Removed the dedicated patch for the Mystical Agriculture essence reprocessors: their base class is already covered by the general capacity patch, so that entry only registered the same target twice. **The six machines behave exactly as before** — the expanded capacity from 0.2.5 is kept, and nothing is gained or lost here.
-- Removed the NuclearCraft upgrade item stack-limit settings (`compat.nuclearcraft.speedUpgradeLimit` / `energyUpgradeLimit`) together with `NuclearCraftUpgradeStackLimitMixin` and `NuclearCraftCompat`. Such settings could only override both upgrade types wholesale and had no way to keep one item's original limit once a wildcard rule applied; use the rules `item = nuclearcraft:upgrade@0 -> 64` and `item = nuclearcraft:upgrade@1 -> 64` after the wildcard rule instead. The NuclearCraft slot/inventory capacity patch and the no-cull/no-drop patch are unaffected.
+- Removed the dedicated patch for the Mystical Agriculture essence reprocessors: their base class is already covered by the general capacity patch, so that entry only registered the same target twice. **The six machines behave exactly as before**: the expanded capacity from 0.2.5 is kept, and nothing is gained or lost here.
 
 ## 0.2.5
 

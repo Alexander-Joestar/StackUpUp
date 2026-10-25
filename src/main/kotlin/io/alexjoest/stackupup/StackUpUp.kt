@@ -1,5 +1,6 @@
 package io.alexjoest.stackupup
 
+import io.alexjoest.stackupup.config.ConfigMigration
 import io.alexjoest.stackupup.rules.io.GateReloadCheck
 import io.alexjoest.stackupup.rules.io.RuleFileLocator
 import io.alexjoest.stackupup.rules.io.RuleReloadReport
@@ -44,10 +45,17 @@ import java.nio.file.StandardCopyOption
 class StackUpUp {
     private var hadPostInit: Boolean = false
 
+    private var configDirectory: File? = null
+
     private fun handleConfigChanged() {
         ConfigManager.sync(CONFIG_ID, Config.Type.INSTANCE)
+        // 迁移必须紧跟在 sync 之后：sync 会用 ConfigManager 缓存的内存模型整篇重写文件，
+        // 放在它之前执行的迁移结果会被这次写盘还原。
+        configFile()?.let { ConfigMigration.migrate(it, logger) }
         StackLimitHooks.refreshInventoryStackLimitBlacklist()
     }
+
+    private fun configFile(): File? = configDirectory?.let { File(it, ConfigMigration.CONFIG_FILE_NAME) }
 
     @SubscribeEvent
     fun onConfigChanged(event: ConfigChangedEvent.OnConfigChangedEvent) {
@@ -79,6 +87,7 @@ class StackUpUp {
         LocalizedMessages.initialize()
 
         RuleFileLocator.setConfigDirectory(event.modConfigurationDirectory)
+        configDirectory = event.modConfigurationDirectory
         handleConfigChanged()
 
         MinecraftForge.EVENT_BUS.register(this)

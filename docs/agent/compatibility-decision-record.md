@@ -302,6 +302,58 @@ Forge wrapper 文档明确它通过 `EntityLivingBase#getItemStackFromSlot` / `s
 
 `Ic2ClassicMixinSourceTest.kt:31-112` verifies resource text, registry decisions, the static clamp helper, and ItemStack fixture split arithmetic. It is not a Mixin launch test or a real IC2 Classic writer test; no runtime injection/target-resolution claim is made, and actual writer behavior remains UNKNOWN.
 
+### 3.14 libnine `L9AspectSlot` 无参 `getSlotLimit()I` 专用覆盖（2026-10-21 执行）
+
+**源码事实（libnine 1.2.2，`C:/dev/mc/1.12.2/mods-under-test/libnine`；版本来自 `gradle.properties:1-3` 的 `mod.id=libnine` / `mod.version=1.2.2`。本 worktree 的 `local-dev-mods` / `run/mods` 均无该 mod 的运行时 jar，但复审已在 e2ee 实际安装的 `libnine-1.12.2-1.2.2.jar` 上用 `javap -p`/`-c` 复核下述字节码事实，见 §3.14 末「验证」。）** 目标类 `src/main/java/io/github/phantamanta44/libnine/capability/impl/L9AspectSlot.java:15` `implements IItemHandlerModifiable`：
+
+- 64 的唯一来源是无参 `getSlotLimit()I`（:109-111，`return 64;`）。
+- Forge `getSlotLimit(int)I`（:104-107）方法体只有 `return getSlotLimit();`，**不含任何字面量**。
+- 三条消费者都读同一个无参 getter：`setStackInSlot(ItemStack)` 写入后 clamp（:46-55）、`insertItem(ItemStack, boolean)` 的空槽上限 `min(count, getSlotLimit())`（:66-70）与合并上限 `min(existing.getMaxStackSize(), getSlotLimit())`（:72-80）、以及 capability 侧对外广告（`getSlotLimit(int)`）。因此改这一个点同时抬高广告值与真实写入上限，满足「广告容量不高于真实写入容量」；不需要也不允许再单独改写入面。
+- 子类 `L9AspectSlot.Observable`（:148-187）只覆写 `setStackInSlot` / `insertItem` / `extractItem`，不覆写 getter，继承本补丁。
+
+**为什么现有窄 ASM 按源码可确定不覆盖。** `core/InventoryStackLimitTransformer.java:148-150` 的 `isItemHandlerMethod` 只接受名字 `getSlotLimit` 且 descriptor 为 `(I)I`，`LiteralPatchVisitor`（:186-206）只替换该方法体里 `BIPUSH 64`。`L9AspectSlot` 的 `(I)I` 是纯转发体、无字面量；字面量位于不受支持的 `()I` 重载。故该类的容量扩展必须由专用 Mixin 承担，不是 transformer 的漏配。
+
+**无参 getter 的特殊性（与其它 capacity late mixin 的差异）。** 其它目标注入的都是 Minecraft/Forge 契约里的容量 getter（`getInventoryStackLimit()I`、`getSlotLimit(I)I`、`getMaxStackSize()I`、`getSlotStackLimit()I`），注入点本身就是接口广告面；这里的注入点是 mod 自带的**无参重载**，`IItemHandler#getSlotLimit(int)` 只是它的转发者。两点后果：
+1. 生产环境方法名就是 `getSlotLimit`：它是 mod 自有名字，既不是 `IItemHandler` 成员覆写、也不在 MCP/SRG 映射里，`remap = false` 下不需要成对声明 SRG 名（不同于 §3.10「已兑现」条目里 `getInventoryStackLimit` → `func_70297_j_` 的情形）。本轮复审已在 e2ee 实际 jar 上用 `javap -p` 确认生产环境**确实**同时声明 `getSlotLimit(int)` 与无参 `getSlotLimit()`、无 SRG 重命名，`javap -c` 确认 `getSlotLimit(int)` 方法体只有 `invokevirtual getSlotLimit:()I; ireturn`（零字面量）而 64 只在无参重载，全类 `bipush/sipush` 扫描确认 64 仅此一处；`L9AspectSlot$Observable` 亦经 `javap -p` 确认不覆写 getter。这使本节的结论从「源码级静态推断」升级为字节码事实。
+2. 一次覆盖三面（广告 + `insertItem` remainder 计算 + `setStackInSlot` clamp）成立的前提是三条路径都读同一个无参 getter——这一点由上面的行号证据逐条闭合，不是由「方法名相同」推断。
+
+**实现（`L9AspectSlotLimitMixin`）。** `@Pseudo @Mixin(targets = "io.github.phantamanta44.libnine.capability.impl.L9AspectSlot", remap = false)`，单个 `@ModifyReturnValue(method = "getSlotLimit()I", at = @At("RETURN"), require = 0)`，handler `Math.min(StackLimitHooks.getInventoryCompatibilityStackSize(this, original), BYTE_SAFE_LIMIT)`，`@Unique private static final int BYTE_SAFE_LIMIT = 127`。适配门全部在 hook 内：扩容开关（`compat.inventoryExpansion.enabled`）、`isPrepared()` 状态与 owned-package 黑名单；关闭或命中黑名单时原样返回 64。与原值比较的是 `original == 64`（`InventoryStackLimitHook.ClassLoadPolicy.resolveInventoryStackLimit:132-137`），显式更小上限不受影响。形式与 `actuallyadditions/TileEntityInventoryBaseMixin` 同构。
+
+**为什么是 127 而不是全局兼容上限（2026-10-21 复审 P1 收口）。** libnine 自己把槽内容的物品计数写成**有符号单字节**，这条通道让「容量扩到 64 以上」本身成为新的数据损坏面，因此必须给本类单独设上限：
+
+- 写（源码形态）：`ByteUtils$Writer#writeItemStack`（`util/data/ByteUtils.java:118-128`）在 `:121` 是 `writeByte((byte)stack.getCount())`。
+- 写（字节码形态，由 tower 与复审在 e2ee 实际 `libnine-1.12.2-1.2.2.jar` 上 `javap -c` 实证；本 worktree 无该 jar，未自行复核）：count 处指令序列为 `invokevirtual ItemStack.func_190916_E()I` → **`i2b`** → `invokevirtual Writer.writeByte(B)L...`。`i2b` 就是「截到低 8 位并按有符号 byte 解释」的那一步，语义由 JVM 规范固定，不依赖反编译可读性。
+- 读（源码形态）：`ByteUtils$Reader#readItemStack`（`:267-276`）在 `:271` 是 `byte amount = readByte()`，随后 `:273` 直接 `new ItemStack(item, amount, meta)`，**没有任何符号扩展保护或宽度回退**。
+- 读（字节码形态，同上来源）：`readByte()` 的返回值按 `byte` 装入后直接作为 `new ItemStack(item, int count, int meta)` 的 count 入参；`byte` → `int` 是**符号**扩展（JVM 规范固定，与上一行源码形态一致），因此负 byte 读回后成为负数 count，而不是被修正为无符号值。
+- 本类正好走这条路径：`L9AspectSlot#serBytes`（:114-120）对非空栈直接调 `data.writeItemStack(stack)`，`deserBytes`（:122-130）对称调 `readItemStack()`。
+- 不是死代码：`L9AspectSlot implements ISerializable`，`DataSerialization` 按 `@AutoSerialize` 反射收集字段（`DataSerialization.java:63` 注册 `Writer::writeItemStack`/`Reader::readItemStack` 为物品栈编解码器，`:103-141` 收集字段），`AutoSerialize.sync()` 默认 `true`，因此 sync 包会走到 `serBytes`。真实依赖链：psio 的 `TilePsiCharger.inputSlot` 带裸 `@AutoSerialize`（`sync` 默认 true），该 tile 继承 `L9TileEntityTicking`，其 update → `dispatchTileUpdate` → `PacketServerSyncTileEntity` → `serBytes`。
+- 后果分档：65..127 经 byte 往返**无损**；128..255 写成负 byte，客户端读回负数或 0；>255 按低 8 位截断。客户端拿到错误数量后若再 `setStackInSlot` 回写/同步，会把错误值带回服务端。
+- 因此取 `min(兼容上限, 127)`：127 是有符号 byte 的无损上界，已突破原版 64（达到本 patch 的目标），且不超过真实可序列化容量——容量不变量「对外广告容量不得大于真实写入容量」在**序列化通道**这一侧同样成立。再高必须改 libnine 的线格式（例如哨兵 + `writeInt` 对称编解码），blast radius 覆盖全部 libnine 消费者，需单独立项，不在本次范围。
+- 项目既有纪律对照：`ItemStackNbtMixin` 已把 NBT `Count` 从 vanilla 的 `setByte` 改成 `setInteger`，网络面有 `StackCountCodec` 的魔数扩展；libnine 的 `ByteUtils` 是当前唯一未被覆盖的计数面。
+
+**已知缺口（登记，不宣称已解决）。** 本 mixin 只约束 `L9AspectSlot` 的上限。其余直接用 `ByteUtils` 序列化物品栈的 libnine 消费者并未获得 127 约束，其上限仍由各自 getter 决定：`L9AspectInventory#serBytes`（`L9AspectInventory.java:126`，对称 `readItemStack` 在 `:137`）是同一 `writeItemStack`/`readItemStack` 通道的另一个使用者，通过 `@AutoSerialize` 物品栈字段可达时同样受有符号 byte 限制。触发条件取决于具体依赖 mod 的字段声明（`sync` 与是否 `@AutoSerialize`），本轮**未**逐个枚举 libnine 消费者，也**未**验证任何依赖 mod 的实际序列化行为。若要彻底消除该类风险，正确做法是给 `ByteUtils$Writer#writeItemStack` / `Reader#readItemStack` 加对称的窄 mixin，属独立任务。
+
+**`require = 0` 的取舍（复审 P2-1，决定保留）。** `@Pseudo` 已兜住「目标类不存在」；再加 `require = 0` 会让「类在、但方法被上游改名」也静默失效。这里刻意保留 `require = 0`：本目标是 mod 自有名字（不参与映射），最容易随上游改版变化，而 `require = 1` 会把上游改名从「容量不扩展」升级为**启动期类加载失败 / 崩游戏**。两者相比，退化成不扩容是与本次修复同向的保守方向，符合「失败方向安全」；代价是静默，因此由 CDR 本节与 `LibNineMixinSourceTest` 的结构断言共同承担可发现性，不在运行期加日志或 `require` 提升。
+
+**注册与 gating。** 新增 `mixins.stackupup.capacity.late.libnine.json`（`required:false`、`compatibilityLevel: JAVA_8`、单 mixin），并在 `StackUpUpMixinConnector.capacityModules` 以 `modid=libnine` 登记最后一条；connector 的 `init` 唯一性检查、`MixinBooterIntegrationTest.lateConfigGatingKeys_shouldStayPinned` 的字面量表和 `CapacityGetterGateAuditTest` 的容量 gate 清单同步更新（后者按「实际调用 `StackLimitHooks.getInventoryCompatibilityStackSize(` 的源文件」硬对齐，新增容量 getter mixin 必须登记，否则该测试失败）。没有 ordinary `mixins.stackupup.late.libnine.json`：libnine 唯一改动点是可选容量扩展。因为位于 capacity 循环，`inventoryExpansion.enabled=false` 或 `modIds` 命中 `libnine` 时整个配置不入队；改配置须重启。
+
+**失败方向与代价。** `@Pseudo` + `require = 0`：类缺失（未装 libnine 或版本不含该类）退化为「不额外扩容」，不会中断类加载。handler 是单次委托、零分配、无状态，热路径只增加一次静态调用（`insertItem` / `setStackInSlot` / `getSlotLimit` 每次调用一次）。
+
+**验证（实际执行）。** JDK 25 daemon（`C:\Users\25761\.jdks\jbr-25.0.4.1`，Gradle 9.4.0），`--project-dir` 指向该 worktree。
+
+- 首轮（`75939cd`，未加 127 约束）：`spotlessApply check` → `BUILD SUCCESSFUL`（38 tasks），97 suites / 645 tests / 2 skipped / 0 failures / 0 errors。
+- 复审修复后（`c186023` 工作副本，`--rerun-tasks check`，34 个 actionable task 全部重新执行，非增量）：`BUILD SUCCESSFUL in 2m 46s`，`34 actionable tasks: 34 executed`；97 suites / 645 tests / 2 skipped / 0 failures / 0 errors；`LibNineMixinSourceTest` `tests="4" failures="0" errors="0"`。
+- 提交 `c186023` 的最终 tip 复验（`--rerun-tasks check`）：`BUILD SUCCESSFUL in 2m 58s`，`34 actionable tasks: 34 executed`；测试结果 XML 时间戳更新至该次运行，97 suites / 645 tests / 2 skipped / 0 failures / 0 errors。
+- 字节码核对：`javap -p` 编译产物确认 `private static final int BYTE_SAFE_LIMIT` 与 handler `private int stackupup$expandAspectSlotLimit(int)` 均在。
+- 远端核对（复审执行，本 worktree 内无该 jar）：e2ee 实际安装的 `libnine-1.12.2-1.2.2.jar` 上 `javap -p`/`-c` 确认 `L9AspectSlot` 两个重载并存且无 SRG 重命名、64 字面量仅在无参 `getSlotLimit()I`、`Observable` 不覆写 getter；`ByteUtils` 的 `i2b` 与符号扩展见上文「为什么是 127」的字节码条目。
+
+**证据边界（如实记录）。** 上述验证全部是**结构检查 + 静态字节码核对**：源文本注解形状、编译产物常量池与方法表、配置登记与 connector 判定、打包产物条目、第三方 jar 的方法签名与字面量位置。以下**未**验证，保持 UNKNOWN，不得据本节宣称运行时通过：
+- 注入在真实 MC 启动中命中（本 worktree 的 `local-dev-mods` 与 `run/mods` 均无 libnine jar）；
+- `insertItem` 在扩展上限（≤127）下的 `storedDelta + remainderCount == offered` 等式；
+- 客户端 F3+T 行为；
+- `serBytes`/`deserBytes` 在 65..127 区间的实际往返结果（有符号 byte 的语义与边界由 Java 语言规范与源码保证，但未经实机序列化往返观测）。
+核对真实写入与同步需要 libnine + 使用该 slot 的依赖 mod（如 psio）同时在场的行为测试。
+
 ## 4. 当前限制
 
 1. **历史广泛动态 ASM 限制（已删除）**：删除提交 `9cff8e7` 前，`DynamicCompatTransformer` patch 基类可能传播到没有覆盖方法的第三方子类；静态目标表不能穷举第三方实现。该风险与 profile/probe/skip 表均保留作历史审计证据。该广泛 replacement layer 当前不存在；§1.3 所述可选窄 `InventoryStackLimitTransformer` 仅处理 IInventory getter，不能因此给未知第三方写入路径升级结论。没有源码或可重复运行证据的条目仍统一为 **无源码不可判定**。

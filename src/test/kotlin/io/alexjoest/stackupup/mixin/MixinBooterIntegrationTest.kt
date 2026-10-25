@@ -230,6 +230,7 @@ class MixinBooterIntegrationTest {
                 "mixins.stackupup.capacity.late.colossalchests.json" to "colossalchests",
                 "mixins.stackupup.capacity.late.techreborn.json" to "techreborn",
                 "mixins.stackupup.capacity.late.rftools.json" to "rftools",
+                "mixins.stackupup.capacity.late.libnine.json" to "libnine",
             ),
             connector.capacityModules.map { it.config to it.modId },
         )

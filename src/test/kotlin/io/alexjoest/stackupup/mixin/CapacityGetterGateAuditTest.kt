@@ -32,6 +32,7 @@ class CapacityGetterGateAuditTest {
             "late/immersiveengineering/IEInventoryHandlerMixin.java",
             "late/immersiveengineering/IEMachineSlotLimitMixin.java",
             "late/integrateddynamics/TileMechanicalMachineMixin.java",
+            "late/libnine/L9AspectSlotLimitMixin.java",
             "late/limelib/CommonTileInventoryMixin.java",
             "late/mantle/TileInventoryMixin.java",
             "late/nuclearcraft/NuclearCraftTileInventoryLimitMixin.java",

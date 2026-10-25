@@ -22,6 +22,7 @@ class CapacityGetterGateAuditTest {
             "late/ae2/AppEngInternalInventoryMixin.java",
             "late/ae2supergiant/AppEngInternalInventoryMixin.java",
             "late/ae2supergiant/ContainerAdapterMixin.java",
+            "late/bdlib/BdLibInventoryStackLimitMixin.java",
             "late/brandonscore/BrandonsCoreInventoryLimitMixin.java",
             "late/colossalchests/ColossalChestsTileMixin.java",
             "late/cyclopscore/SimpleInventoryMixin.java",

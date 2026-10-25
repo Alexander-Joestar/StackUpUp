@@ -401,6 +401,48 @@ RSB 专用 capacity late Mixin：`mixins.stackupup.capacity.late.retrosophistica
 
 **结构测试与证据边界：** `RetroSophisticatedBackpacksStackLimitMixinSourceTest.kt` 断言配置/注册/selector/`@Shadow` 字段名/`require = 0`/不碰 `insertItem` 与 `getSlotLimit`，并对编译产物做常量池结构检查。**它不是 Mixin 装载测试，也不是真实背包写入测试**；`local-dev-mods` 不随分支进版本库，CI 上无 RSB jar 时无从探测目标类，故「运行时是否真的命中」「真实容量守恒」在本记录中仍为 **UNKNOWN**，只做源文本与字节码结构断言。
 
+### 3.16 bdlib Scala trait 库存的专用容量 Mixin（2026-10-21 执行）
+
+> 编号说明：本节 **3.16** 对应本批三个容量兼容任务的合并顺序——M22 占 §3.14（libnine `L9AspectSlot`）、M23 占 §3.15（Retro Sophisticated Backpacks 背包空槽容量）、M24 为本节 §3.16。**三者现已全部合入**：master 走 `72737b1`（M22）→ `d2d2490`（M23）后，§3.14 / §3.15 / §3.16 在同一棵树里连续排列、无缺号、无撞号（本节 rebase 到 `d2d2490` 时实测 `^### 3.14`/`3.15`/`3.16` 各 1 处）。本节编号**保持不变**，不要改成 §3.15——那会与 M23 撞号。
+
+**源码事实（bdlib 1.14.4，`C:/dev/mc/1.12.2/mods-under-test/bdlib`）+ 字节码事实（发布 jar `bdlib-1.14.4.1-mc1.12.2.jar`，即 e2ee 包内实际产物）。** 源码版本来自 `build.properties:1` 的 `bdlib.version=1.14.4`；发布构建号 `.1` 来自 jar 文件名，源码树本身不含该后缀。容量链如下：
+
+- `BaseInventory` 是 **Scala trait**（`src/net/bdew/lib/tile/inventory/BaseInventory.scala:20`）。64 只写在 trait 的 `def getInventoryStackLimit = 64`（`:23`），scalac 把它编译成伴生静态 helper `BaseInventory$class.getInventoryStackLimit(BaseInventory)I`（`javap -p -c` 实证方法体为 `bipush 64; ireturn`）。
+- **转发体共 4 个，不是 3 个**，集合由穷举得出而非抽样：对 jar 内全部 class `grep -l 'BaseInventory$class'` 命中恰好 5 个——helper 自身 `net/bdew/lib/tile/inventory/BaseInventory$class.class`，加下面 4 个。逐类 `javap -p -c` 确认 `func_70297_j_()` 均为 `aload_0; invokestatic BaseInventory$class.getInventoryStackLimit; ireturn`（无 `BIPUSH 64`）：
+
+| 转发体 | 形态 | 源码证据 |
+| --- | --- | --- |
+| `net.bdew.lib.tile.inventory.SimpleInventory` | `class ... extends BaseInventory` | `SimpleInventory.scala:12` |
+| `net.bdew.lib.data.DataSlotInventory` | `case class ... extends DataSlot with BaseInventory` | `DataSlotInventory.scala:19` |
+| `net.bdew.lib.items.inventory.InventoryItemAdapter` | `class ... extends BaseInventory` | `InventoryItemAdapter.scala:18` |
+| `net.bdew.lib.power.TileBaseProcessor` | **抽象类**经 trait 混入 | `TileBaseProcessor.scala:18-21` |
+
+- **`TileBaseProcessor` 这一形态必须单独说明**：它是 `abstract class TileBaseProcessor extends TileExtended with TileDataSlotsTicking with PersistentInventoryTile with SidedInventory with TilePoweredBase`，**不是 trait、也不直接 `extends BaseInventory`**；scalac 把 `PersistentInventoryTile`（`PersistentInventoryTile.scala:19` → `InventoryTile`）与 `SidedInventory`（`SidedInventory.scala:16`）的默认实现合并进它，于是它也获得了自己的 `func_70297_j_()` 转发体。`javap -p` 的类头为 `public abstract class ... implements ...PersistentInventoryTile,...SidedInventory,...`。**「trait 实现者」不等于「直接 extends 该 trait 的类」**——本条目初版把集合写成 3 个正是漏了这一形态（reviewer-bdlib round 1 的 P1）。
+- 本 mixin 初版额外声称「e2ee javap 得到同样三个实现者」，该说法是**错的**，已随本次修正删除：e2ee 穷举结果是 4 个。本工作副本在修正时用同一条命令复现了 4 个，证据不再依赖转述。
+- `InventoryTile`（`BaseInventory.scala:73`）、`SidedInventory`（`SidedInventory.scala:16`）、`PersistentInventoryTile`（`:19`）、`BreakableInventoryTile`（`BreakableInventoryTile.scala:14`）都是 trait，不是可注入目标（trait 自身没有这些转发体）。
+- 写入面：`BaseInventory.setInventorySlotContents`（`BaseInventory.scala:39-43`）只做 `inv(slot) = stack` + `markDirty()`，**不按上限截断**；4 个转发体都不覆写 setter——`TileBaseProcessor` 的 `func_70299_a` 经 `javap` 实证为 `invokestatic BaseInventory$class.setInventorySlotContents`。bdlib 自己的写入 helper `ItemUtils.addStackToSlots`（`ItemUtils.scala:52-60`）用 `inv.getInventoryStackLimit` 计算可合并量，因此抬 getter 会同时抬高它的合并上限，广告与真实写入同源。
+
+**为什么现有窄 ASM 按源码可确定不覆盖（这是本条的核心证据）。** `core/InventoryStackLimitTransformer.java:186-206` 的 `LiteralPatchVisitor` 只替换**目标类自身方法体内**的 `BIPUSH 64`，且 `:180-184` 明确跳过 `ACC_STATIC` 方法。4 个转发体的方法体里没有任何字面量——只有一条 `invokestatic`；64 在 helper 的方法体里，而 helper 所在的 `BaseInventory$class` 既不 `implements IInventory`（`isStackLimitTarget` 按接口继承判定，`:31-33`、`:62-83` 不命中）又是 `static`。**transformer 不会跟随静态调用，所以 bdlib 的广告 getter 在 dev 与生产都保持 64。** 注意 `TileBaseProcessor` 的特殊之处：它经 `SidedInventory`/`PersistentInventoryTile` **确实**满足 `isStackLimitTarget`，是 transformer 的结构化目标，但它的 getter 方法体里没有字面量可改，`LiteralPatchVisitor.patched` 保持 false，原类原样返回——两个机制都不覆盖它，所以它尤其依赖本 mixin。
+
+**为什么不能改 helper 或写进 bdlib 包级扫描。** 改 `BaseInventory$class` 需要第二条 `ACC_STATIC` 改写规则（会动到所有 trait static helper 的通用风险），且它不在 `IInventory` 判定内；包级静态扫描会命中下游 mod 自己生成的转发体（见下方分层），把「未取得源码的写入面」一并抬高，违反 §1.1/§1.4。因此只覆盖已穷举、且都有 jar 字节码证据的 4 个转发体。
+
+**覆盖范围分层（如实记录边界）。**
+
+- **bdlib 自身 jar 内**：4 个转发体全部覆盖。
+- **下游 mod 不在本 mixin 范围**：不自己声明转发体、直接继承 `TileBaseProcessor` 的具体类（如 e2ee 包内 gendustry 的 `TileLiquifier`/`TileExtractor`/`TileMutagenProducer`，`javap` 显示它们 `own_forwarder_count=0`）因父类被覆盖而**自动生效**；自己再生成 `func_70297_j_()` 的类（e2ee 包内 ae2stuff 的 `TileEncoder`/`TileGrower`/`TileInscriber`、gendustry 的 `TileApiary`）属未取得源码的第三方写入面，**不纳入**，扩展对它们不生效。
+
+**实现（`BdLibInventoryStackLimitMixin`）。** `@Pseudo @Mixin(targets = {SimpleInventory, DataSlotInventory, InventoryItemAdapter, TileBaseProcessor}, remap = false)`，单个 `@ModifyReturnValue(method = {"func_70297_j_()I", "getInventoryStackLimit()I"}, at = @At("RETURN"), require = 0)`，handler 体仅 `return StackLimitHooks.getInventoryCompatibilityStackSize(this, original);`。适配门全在该重载内（`StackLimitHooks.kt:123-127` 先 `shouldBypassInventoryStackLimit(receiver)`，再 `InventoryStackLimitHook.resolveInventoryStackLimit`；后者未 prepared 或扩容关闭时原样返回，且只在 `original == 64` 时替换）。因此 handler 不手写 bypass 分支——那是重复的黑名单字符串匹配。子类不声明 override 时直接继承父类被注入的方法，故加 `TileBaseProcessor` 即可覆盖 gendustry 那类子类。**未触碰任何写入面**：`setInventorySlotContents` 不注入，原生「不截断」语义保留。
+
+**SRG/MCP 双名。** `getInventoryStackLimit` 是 `IInventory` 成员，生产 jar 真名 `func_70297_j_()I`、dev 环境 `getInventoryStackLimit()I`；`remap = false` 不查 refmap，两个名字都声明（与 §3.10「已兑现」条目同一规则）。`LateMixinSrgNameCoverageTest` 的双名表已登记本条。发布 jar 的 `func_70297_j_()I` 真名现已由 `javap` 直接核对（4 个转发体逐个确认）。
+
+**注册与 gating。** 新增 `mixins.stackupup.capacity.late.bdlib.json`（`required:false`、`compatibilityLevel: JAVA_8`、单 mixin），并在 `StackUpUpMixinConnector.capacityModules` 以 `modid=bdlib` 登记为最后一条；`MixinBooterIntegrationTest.lateConfigGatingKeys_shouldStayPinned` 的字面量表与 `CapacityGetterGateAuditTest` 的 gate 清单同步更新。没有 ordinary `mixins.stackupup.late.bdlib.json`：bdlib 唯一改动点是可选容量扩展。因为位于 capacity 循环，`inventoryExpansion.enabled=false` 或 `modIds` 命中 `bdlib` 时整个配置不入队；改配置须重启。
+
+**失败方向。** `@Pseudo` + `require = 0`：类缺失（未装 bdlib 或版本不含某类）退化为「不额外扩容」，不中断类加载；4 个 target 任一缺失不影响其余。
+
+**枚举护栏。** `BdLibMixinSourceTest.bdLibInventoryStackLimitMixin_shouldTargetAllFourScalaTraitForwarders` 断言 targets 集合恰好等于上面 4 个类名，`bdLibTraitForwarders_shouldStayPinnedToTheJarEnumeratedSet` 单独钉住「抽象类经 trait 混入」这一形态并禁止把 bdlib 自身 trait 登记为 target。**局限（如实记录）**：这是一条 pinned 常量比对，它挡得住「按错误直觉缩减/误加集合」，但**挡不住未来版本 bdlib 新增第 5 个转发体**——那条只能靠重新对目标 jar 跑 `grep 'BaseInventory$class'` + `javap` 来发现，本测试不假装能自动检测。
+
+**证据边界（如实记录）。** `BdLibMixinSourceTest` 是结构检查（源文本注解形状、编译产物常量池、配置登记、connector 判定与 hook 契约），`bdLibCapacityHook_shouldExpandOnlyOnVanillaLimitAndRespectBypass` 只调用真实 hook 而不经 Mixin 装载。**未**验证：注入在真实 MC 启动中命中、扩容后的写入行为与 remainder 等式、客户端 F3+T。三项均为 UNKNOWN，需要一次含 bdlib/gendustry 的服务端矩阵才能推进。
+
 ## 4. 当前限制
 
 1. **历史广泛动态 ASM 限制（已删除）**：删除提交 `9cff8e7` 前，`DynamicCompatTransformer` patch 基类可能传播到没有覆盖方法的第三方子类；静态目标表不能穷举第三方实现。该风险与 profile/probe/skip 表均保留作历史审计证据。该广泛 replacement layer 当前不存在；§1.3 所述可选窄 `InventoryStackLimitTransformer` 仅处理 IInventory getter，不能因此给未知第三方写入路径升级结论。没有源码或可重复运行证据的条目仍统一为 **无源码不可判定**。

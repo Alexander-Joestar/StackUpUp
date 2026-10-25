@@ -34,6 +34,9 @@ class LateMixinSrgNameCoverageTest {
             DualName("brandonscore/BrandonsCoreInventoryLimitMixin.java", "getInventoryStackLimit()I", "func_70297_j_()I"),
             // SimpleInventory implements INBTInventory extends IInventory
             DualName("cyclopscore/SimpleInventoryMixin.java", "getInventoryStackLimit()I", "func_70297_j_()I"),
+            // SimpleInventory / DataSlotInventory / InventoryItemAdapter extend IInventory via the Scala
+            // BaseInventory trait; their getter is a scalac-generated forwarder to BaseInventory$class.
+            DualName("bdlib/BdLibInventoryStackLimitMixin.java", "getInventoryStackLimit()I", "func_70297_j_()I"),
             // ContainerAdapter implements IInventory
             DualName("ae2supergiant/ContainerAdapterMixin.java", "getInventoryStackLimit()I", "func_70297_j_()I"),
         )

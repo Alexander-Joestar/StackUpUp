@@ -232,6 +232,7 @@ class MixinBooterIntegrationTest {
                 "mixins.stackupup.capacity.late.rftools.json" to "rftools",
                 "mixins.stackupup.capacity.late.libnine.json" to "libnine",
                 "mixins.stackupup.capacity.late.retrosophisticatedbackpacks.json" to "retro_sophisticated_backpacks",
+                "mixins.stackupup.capacity.late.bdlib.json" to "bdlib",
             ),
             connector.capacityModules.map { it.config to it.modId },
         )

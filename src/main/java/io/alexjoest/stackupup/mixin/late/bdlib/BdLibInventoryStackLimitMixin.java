@@ -12,14 +12,14 @@ import org.spongepowered.asm.mixin.injection.At;
  * <p>{@code net.bdew.lib.tile.inventory.BaseInventory} 是 Scala trait：64 只存在于伴生静态 helper
  * {@code BaseInventory$class.getInventoryStackLimit(BaseInventory)I} 的方法体里，接口 {@code BaseInventory}
  * 只有抽象声明。成为该 trait 具体实现者的类由 scalac 生成同签名转发体，方法体是
- * {@code aload_0; invokestatic BaseInventory$class.getInventoryStackLimit; ireturn}——**没有 BIPUSH 64**。
+ * {@code aload_0; invokestatic BaseInventory$class.getInventoryStackLimit; ireturn}，**没有 BIPUSH 64**。
  * {@code InventoryStackLimitTransformer} 只替换目标方法体内自己的 {@code BIPUSH 64}，不跟随静态调用，
  * 也不改写 {@code ACC_STATIC} 方法，因此这些类的广告 getter 会一直是 64；helper 所在的
  * {@code BaseInventory$class} 既不 implements {@code IInventory} 也不在可改写范围内。容量扩展只能在这里做，
  * 这不是 transformer 的漏配。</p>
  *
  * <p>target 集合的来源是**穷举**，不是抽样：对发布 jar `bdlib-1.14.4.1-mc1.12.2.jar` 全量 grep
- * {@code BaseInventory$class}，命中恰好 5 个 class —— helper 自身加下面 4 个转发体，没有多余的残余。
+ * {@code BaseInventory$class}，命中恰好 5 个 class（helper 自身加下面 4 个转发体），没有多余的残余。
  * 四个转发体分两类形态：</p>
  * <ul>
  *   <li><b>直接实现 trait 的三个类</b>：{@code SimpleInventory}（{@code SimpleInventory.scala:12}）、
@@ -41,7 +41,7 @@ import org.spongepowered.asm.mixin.injection.At;
  *   <li><b>下游 mod（gendustry、ae2stuff 等）</b>：不在本 mixin 范围内。其中不自己声明转发体、直接继承
  *       {@code TileBaseProcessor} 的子类（如 gendustry 的 liquifier/extractor/mproducer）因父类被覆盖而自动生效；
  *       自己再生成转发体的类（如 ae2stuff 的 encoder/grower/inscriber、gendustry 的 apiary）属于未取得源码的
- *       第三方写入面，按 CDR §1.1/§1.4 不纳入，扩展对它们不生效。</li>
+ *       第三方写入面，不属于容量扩展目标，扩展对它们不生效。</li>
  * </ul>
  *
  * <p>安全边界：{@code BaseInventory.setInventorySlotContents}（{@code BaseInventory.scala:39-43}）只做赋值，
@@ -55,12 +55,12 @@ import org.spongepowered.asm.mixin.injection.At;
  * {@code func_70297_j_()I}，dev 环境经 SRG&rarr;MCP 反混淆后是 {@code getInventoryStackLimit()I}。
  * {@code remap = false} 让 Mixin 直接按 class 文件的字面名匹配、不查 refmap，因此两个名字都声明；
  * 只写一个会在另一侧静默不命中。{@code require = 0} + {@code @Pseudo} 让类或方法缺失（未装 bdlib、
- * 或版本不再声明该 getter）退化为「不额外扩容」，而不是中断类加载。</p>
+ * 或版本未声明该 getter）退化为「不额外扩容」，而不是中断类加载。</p>
  *
  * <p>handler 形状：{@code getInventoryCompatibilityStackSize(receiver, original)} 内部先做
  * receiver 黑名单判定，再走 {@code InventoryStackLimitHook.resolveInventoryStackLimit}（未 prepared 或扩容关闭
- * 时原样返回，且只在 {@code original == 64} 时替换）。所以 handler 里不重复写 bypass 分支——
- * 那会多一次黑名单字符串匹配；显式更小的自身上限（如某子类返回 8）也不受影响。</p>
+ * 时原样返回，且只在 {@code original == 64} 时替换）。所以 handler 里不重复写 bypass 分支，
+ * 多写一次只会多一次黑名单字符串匹配；显式更小的自身上限（如某子类返回 8）也不受影响。</p>
  */
 @Pseudo
 @Mixin(

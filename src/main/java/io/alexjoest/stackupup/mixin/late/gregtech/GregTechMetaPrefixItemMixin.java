@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.At;
  * src/main/java/gregtech/api/items/materialitem/MetaPrefixItem.java:145-147）直呼面归一与结果缓存增强。
  * <p>
  * 事实：MetaPrefixItem 是 StandardMetaItem 的具体子类（:44），覆写 `getItemStackLimit` 按 OrePrefix
- * 返回——prefix 为 null 时 64（:146），否则 `prefix.maxStackSize`（默认 64，plateDense=7 等显式覆盖）。
+ * 返回：prefix 为 null 时 64（:146），否则 `prefix.maxStackSize`（默认 64，plateDense=7 等显式覆盖）。
  * 该覆写有独立字节码，early `ItemMixin`（只改写基类 Item 方法体）与 `GregTechMetaItemMixin`
  * （只改写 MetaItem 方法体）均不覆盖本类，需独立 mixin。
  * <p>

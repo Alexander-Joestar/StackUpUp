@@ -16,8 +16,8 @@ import org.spongepowered.asm.mixin.injection.At;
  *   广告值与真实写入容量同源，容量不变量保持。
  *
  * 只替换「默认 64」：显式 limit（电容槽 1 等）与 TileCrafter 匿名覆写（TileCrafter.java:96-101
- * `bufferStacks ? 64 : 1`）原样保留——Mixin 只改写目标类目标方法的方法体字节码，子类覆写方法有
- * 独立字节码并遮蔽基类实现，基类注入对覆写不生效（本次不改 TileCrafter 的缓冲槽语义）。
+ * `bufferStacks ? 64 : 1`）原样保留：Mixin 只改写目标类目标方法的方法体字节码，子类覆写方法有
+ * 独立字节码并遮蔽基类实现，基类注入对覆写不生效，因此 TileCrafter 的缓冲槽语义不变。
  *
  * @Pseudo + require=0 兼容旧 EnderIO 1.5-1.12（无 com.enderio.core.common.inventory.InventorySlot
  * 类，目标缺失时静默跳过）与 EnderCore 0.5.76/0.5.81。

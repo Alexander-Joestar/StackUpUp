@@ -14,8 +14,8 @@ import org.spongepowered.asm.mixin.injection.ModifyConstant;
  * `new IndexedInventory/LargeInventory(size, name, 64)` 的第三参即栈上限（:236/:237/:241/:242），
  * 是 TE 库存容量的唯一构造来源：`getInventory()`（:422-433）在 inventory 为 null 或尺寸变化时懒重建，
  * NBT 持久化不存上限字段（readFromNBT :267-284 只处理客户端跳过），`setSize` 迁移（:186-200）走
- * `setInventorySlotContents` 夹取（上限变大后无截断）——全部路径最终都经过本构造点，一个 handler 覆盖
- * 4 处字面量即收敛广告值。`:211` 的 `new LargeInventory(0, "invalid", 0)` 是 0 上限占位，不在范围
+ * `setInventorySlotContents` 夹取（上限变大后无截断）：全部路径最终都经过本构造点，一个 handler 覆盖
+ * 4 处字面量即覆盖全部广告值。`:211` 的 `new LargeInventory(0, "invalid", 0)` 是 0 上限占位，不在范围
  * （intValue=0 不匹配 64）。
  *
  * 与既有 `SimpleInventoryMixin`（cyclopscore 配置，使用期 clamp）并存一致：前者是使用期夹取，

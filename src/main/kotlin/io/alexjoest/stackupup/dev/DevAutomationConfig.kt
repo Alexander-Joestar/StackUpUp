@@ -30,7 +30,10 @@ object DevAutomationConfig {
     val compatProbeIds: Set<String> = settings.compatProbeIds
     val targetedContainerSelector: String = settings.targetedContainerSelector
 
-    /** 客户端自动化：进入主菜单后触发一次完整资源重载（等价 F3+T 的 refreshResources 链路），用于 T8.0 基线观察。 */
+    /**
+     * 客户端自动化：进入主菜单后触发一次完整资源重载（等价 F3+T 的 refreshResources 链路），
+     * 供人工核对重载前后状态。
+     */
     val resourceReload: Boolean = settings.resourceReload
 
     val builtInMatrix: List<DevProbeTargetSpec> =

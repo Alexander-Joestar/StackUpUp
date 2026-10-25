@@ -3,8 +3,7 @@ package io.alexjoest.stackupup.dev
 /**
  * 开发期自动验收状态机。
  *
- * 该类只负责根据当前客户端快照决定“下一步该做什么”，
- * 不直接依赖 Minecraft 运行时对象，便于单元测试和后续删除。
+ * 根据当前客户端快照决定下一步动作，不直接依赖 Minecraft 运行时对象。
  */
 class DevAutomationController(private val confirmationRetryTicks: Int = 40) {
     private var state: DevAutomationState = DevAutomationState.WAITING_FOR_ENTRY
@@ -31,7 +30,7 @@ class DevAutomationController(private val confirmationRetryTicks: Int = 40) {
         }
 
         if (snapshot.atMainMenu) {
-            // T8.0：主菜单下 currentScreen != null，1.12.2 的 F3 处理块被整块跳过，F3+T 必然 no-op，
+            // 主菜单下 currentScreen != null，1.12.2 的 F3 处理块被整块跳过，F3+T 必然 no-op，
             // 因此主菜单阶段只进世界、不输出必须按键的指引；指引推迟到世界内未暂停后再输出。
             reloadGuidancePending = snapshot.resourceReloadRequested
             state = DevAutomationState.WAITING_FOR_WORLD
@@ -52,7 +51,7 @@ class DevAutomationController(private val confirmationRetryTicks: Int = 40) {
     /**
      * 世界已就绪后的发放入口。
      *
-     * T8.0：启用资源重载观察时必须等 `currentScreen == null`（世界内、未打开任何界面）才输出指引；
+     * 启用资源重载观察时必须等 `currentScreen == null`（世界内、未打开任何界面）才输出指引；
      * 只要存在界面，1.12.2 的 F3 处理块就被跳过，此时提示按键必然无效。
      */
     private fun enterWorld(snapshot: DevAutomationSnapshot): List<DevAutomationAction> {
@@ -106,13 +105,13 @@ data class DevAutomationSnapshot(
     val hasPlayer: Boolean = false,
     val targetItemObserved: Boolean = false,
     /**
-     * T8.0：世界内且 `currentScreen == null`（未打开任何界面/未暂停）。
+     * 世界内且 `currentScreen == null`（未打开任何界面/未暂停）。
      *
      * 1.12.2 的 F3 处理块被 `currentScreen != null` 门控，只有该字段为 true 时按键的 F3+T 才可能生效，
      * 因此必须按键的 F3+T 指引只允许在此状态下输出。
      */
     val inUnpausedWorld: Boolean = false,
-    /** T8.0：是否请求输出资源重载操作指示（由人工按 F3+T 完成真实重载）。 */
+    /** 是否请求输出资源重载操作指示（由人工按 F3+T 完成真实重载）。 */
     val resourceReloadRequested: Boolean = false,
 )
 
@@ -120,6 +119,6 @@ sealed class DevAutomationAction {
     data object LaunchWorld : DevAutomationAction()
     data object GiveTargetItem : DevAutomationAction()
 
-    /** T8.0：输出客户端操作指示（人工按 F3+T 触发真实资源重载）并记录重载前消息状态。 */
+    /** 输出客户端操作指示（人工按 F3+T 触发真实资源重载）并记录重载前消息状态。 */
     data object ReloadResources : DevAutomationAction()
 }

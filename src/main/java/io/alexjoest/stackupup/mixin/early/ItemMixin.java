@@ -25,9 +25,9 @@ public abstract class ItemMixin {
         // 免掉重复的规则解析与缓存写入。
         //
         // 守卫不可删：解析窗口内（enteringItemMixin 已置位而 originalBaselineBypassDepth 仍为 0）
-        // 若照常 lookup，会用缓存值替换 original——那与原行为相反。原因是两个 ThreadLocal 分工不同：
+        // 若照常 lookup，会用缓存值替换 original。原因是两个 ThreadLocal 分工不同：
         // applyDynamicStackLimit 自己看 enteringItemMixin 短路返回 original，而 lookupResolvedItemLimit
-        // 只看 originalBaselineBypassDepth、会命中历史值。此守卫保证窗口内行为与原实现逐位一致，
+        // 只看 originalBaselineBypassDepth、会命中历史值。此守卫保证窗口内行为与原始基线一致，
         // 回归用例 ItemMixinLookupFirstTest.resolutionWindow_* 守着它。
         if (!StackLimitHooks.enteringItemMixin.get()) {
             Integer cached = StackLimitHooks.lookupResolvedItemLimit(stack);

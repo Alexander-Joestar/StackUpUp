@@ -53,7 +53,7 @@ class StackUpUpCore : IFMLLoadingPlugin {
                     conflictingCoremodNames[coremodName]
                 }.distinct()
             } catch (e: Throwable) {
-                // T14.5：冲突检测失败不再静默按“无冲突”继续——冲突禁用是安全机制，检测坏了必须明确失败。
+                // 冲突检测失败必须明确失败：冲突禁用是安全机制，检测坏了按「无冲突」继续会装载冲突 mixin。
                 logger.error("Conflict detection failed: {}", e.toString())
                 throw IllegalStateException("StackUpUp conflict detection failed: ${e.message}", e)
             }

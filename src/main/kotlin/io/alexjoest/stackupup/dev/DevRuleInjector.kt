@@ -55,7 +55,7 @@ sealed class DevRuleInjectionResult {
     data object Skipped : DevRuleInjectionResult()
 
     data class Applied(val ruleLines: List<String>, val previousRuleCount: Int, val newRuleCount: Int) : DevRuleInjectionResult() {
-        /** 单条注入时保留旧日志契约：直接可读的规则行文本。 */
+        /** 单条注入时的可读规则行文本，供日志直接输出。 */
         val ruleLine: String
             get() = ruleLines.joinToString("；")
     }

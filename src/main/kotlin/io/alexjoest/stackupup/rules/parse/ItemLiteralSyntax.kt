@@ -3,7 +3,7 @@ package io.alexjoest.stackupup.rules.parse
 import io.alexjoest.stackupup.rules.RuleMessageKey
 
 /**
- * item 字面量语法的唯一事实源（T7.2 一次定型）。
+ * item 字面量语法的唯一事实源。
  *
  * 1.12.2 的 `ResourceLocation.splitObjectName` 只按第一个冒号分割（`indexOf(58)`），
  * 第一个冒号之后整段都是 path（可含冒号）。因此 item 字面量不按冒号段数推断 meta：
@@ -12,7 +12,7 @@ import io.alexjoest.stackupup.rules.RuleMessageKey
  * - 无 `@`：整串按 item ID pattern 处理，不约束 meta；`namespace:path:part` 保持原值。
  *
  * 非法写法（`@abc`、`@-1`、`@` 前无 item ID、`@` 后不是整数或 `*`）返回 [Invalid]，
- * 由调用层决定抛出带位置（列号）的错误；禁止静默回落为 pattern。
+ * 由调用层抛出带位置（列号）的错误，禁止静默降级为 pattern。
  */
 internal sealed interface ItemLiteralSyntax {
     data class Valid(val itemIdPattern: String, val meta: Int?, val metaAny: Boolean) : ItemLiteralSyntax

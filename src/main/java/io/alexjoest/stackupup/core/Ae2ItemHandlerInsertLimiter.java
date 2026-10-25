@@ -8,11 +8,8 @@ import net.minecraftforge.items.wrapper.EntityEquipmentInvWrapper;
 import net.minecraftforge.items.wrapper.EmptyHandler;
 
 /**
- * 投喂限幅工具：只在测试与探针中直接使用。
- *
- * 方案 A 之后，AE2 热路径已改为 mixin 原样透传（见 AppEngAdaptorItemHandlerMixin），本类不再处于热路径上，
- * 保留为纯工具类供 WrapperCapacityDiagnosticTest / Ae2ItemHandlerInsertLimiterTest 等行为护栏使用；
- * 原 ConservationAuditor 审计分支已随审计器移除，本类不再产生任何守恒事件。
+ * 投喂限幅工具：AE2 热路径已改用 mixin 原样传递（见 AppEngAdaptorItemHandlerMixin），本类不在运行期路径上，
+ * 只供 WrapperCapacityDiagnosticTest / Ae2ItemHandlerInsertLimiterTest 等行为护栏直接调用。
  */
 public final class Ae2ItemHandlerInsertLimiter {
     private static final int VANILLA_STACK_LIMIT = 64;
@@ -80,16 +77,15 @@ public final class Ae2ItemHandlerInsertLimiter {
     }
 
     private static boolean isTrusted(IItemHandler handler) {
-        // 保守白名单（T10 重排，证据见 docs/agent/compatibility-decision-record.md §3.6）：
-        // 只直通写入链全部由项目源码闭合的实现：
+        // 保守白名单，只直通写入链全部由项目源码闭合的实现：
         // - ItemStackHandler / EntityEquipmentInvWrapper：insertItem 自行计算 limit 并返回 remainder（自洽）；
         // - VanillaDoubleChestItemHandler：delegate 固定为原版箱体 TileEntityChest
         //   （TileEntityChest#getSingleChestHandler → TileEntityLockable#createUnSidedHandler 的 InvWrapper(chest)），
         //   写入面经 TileEntityLockableLoot#setInventorySlotContents 按同一 getInventoryStackLimit 夹取闭合；
         // - EmptyHandler：零容量拒绝目标，无写入路径，原样返回输入。
         // 转发 wrapper（InvWrapper/SidedInvWrapper）的 delegate 是任意 IInventory/ISidedInventory，
-        // 第三方写入面无源码不可判定，不再直通；走 min(64, getSlotLimit) 限流分片。
-        // 本类已不在热路径上（AE2 投喂改为 mixin 透传），白名单仅服务测试护栏，不再承担运行期审计。
+        // 第三方写入面无源码不可判定，因此不直通；走 min(64, getSlotLimit) 限流分片。
+        // 本类不在运行期路径上（AE2 投喂由 mixin 原样传递），白名单仅服务测试护栏。
         return handler instanceof ItemStackHandler
             || handler instanceof VanillaDoubleChestItemHandler
             || handler instanceof EntityEquipmentInvWrapper

@@ -11,7 +11,7 @@ import io.alexjoest.stackupup.rules.field.RuleFieldMatchers
 enum class FieldType { ITEM, STRING, STRING_SET, NUMERIC }
 
 /**
- * 字段对缓存键的贡献策略（T6 显式声明，替代注释论证）。
+ * 字段对缓存键的贡献策略。
  *
  * 每个字段必须显式声明一种策略（必填构造参数，缺失即编译错误）；
  * 声明是缓存键覆盖的唯一事实源，缓存键字段集合由 matcher 树机械推导后按此过滤：
@@ -105,8 +105,8 @@ enum class RuleField(
     ;
 
     init {
-        // T6 护栏：只有 VALUE_CONTRIBUTED 字段可以并且必须声明 cacheKeyExtractor，
-        // 其余策略禁止携带提取器——杜绝无护栏的手工键材料声明。
+        // 只有 VALUE_CONTRIBUTED 字段可以并且必须声明 cacheKeyExtractor；
+        // 其余策略不得携带提取器，避免手工声明缓存键材料。
         require((cacheKeyStrategy == CacheKeyStrategy.VALUE_CONTRIBUTED) == (cacheKeyExtractor != null)) {
             "字段 $name: VALUE_CONTRIBUTED 必须声明 cacheKeyExtractor，其他策略不得携带"
         }
@@ -123,8 +123,8 @@ enum class RuleField(
     /**
      * 该字段的求值输入是否完全由缓存键覆盖。
      *
-     * 三种策略均覆盖（身份分量 / 字段键材料 / 身份稳定性契约）；
-     * 新增 [CacheKeyStrategy] 条目时本 when 强制显式决定覆盖与否（穷尽检查），这是 T6 的编译期护栏。
+     * 三种策略均覆盖（身份分量 / 字段键材料 / 身份稳定性）；
+     * 新增 [CacheKeyStrategy] 条目时本 when 强制显式决定覆盖与否（穷尽检查）。
      */
     fun isCacheKeyCovered(): Boolean = when (cacheKeyStrategy) {
         CacheKeyStrategy.IDENTITY_FIXED -> true
@@ -149,7 +149,7 @@ enum class RuleField(
      * 提取该字段贡献给规则缓存键的值。
      *
      * 非 VALUE_CONTRIBUTED 字段不应进入字段缓存键；误用时直接抛错（fail-fast），
-     * 不再像旧实现那样静默返回空串。
+     * 不得返回空串代替。
      */
     internal fun cacheKeyValue(context: StackContext): String {
         val extractor = cacheKeyExtractor

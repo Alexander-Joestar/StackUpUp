@@ -12,9 +12,8 @@ internal object InvWrapperLimitProbe : DevCompatProbe {
 
     override fun run(server: MinecraftServer): DevCompatProbeResult {
         val inventory = createInventoryProxy()
-        // T3 判定（decision-record §3.5）：InvWrapper 是转发 wrapper，getSlotLimit 转发 delegate 的
-        // getInventoryStackLimit；探针验证的正是"转发到 delegate 上限"，
-        // 预期取代理库存实际广告的 getInventoryStackLimit（固定 64），而非全局 compat 上限。
+        // InvWrapper 是转发 wrapper，getSlotLimit 转发 delegate 的 getInventoryStackLimit。
+        // 预期值取代理库存实际广告的 getInventoryStackLimit（固定 64）。
         val expected = delegateInventoryStackLimit(inventory)
         return verifySingleSlotLimit(primaryTargetClass, expected) { wrapperClass ->
             wrapperClass.getDeclaredConstructor(loadClass("net.minecraft.inventory.IInventory")).newInstance(inventory)

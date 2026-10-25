@@ -40,7 +40,7 @@ import org.spongepowered.asm.mixin.injection.At;
  * 在 {@code !limitService.hasRules()} 时<b>提前返回</b> {@code resolveOriginalBaseline(...)}
  * （{@code StackLimitHooks.kt:196}），该路径直接返回 {@code stack.item.getItemStackLimit(stack)}、
  * <b>不经钳制</b>。所以空规则集下原生上限 > 64 的物品<b>仍然违反不变量</b>，本 mixin
- * <b>同样修复它</b>——即本 mixin 出箱就有实际作用。</p>
+ * <b>同样修复它</b>，即本 mixin 出箱就有实际作用。</p>
  *
  * <p><b>为什么出箱一定是 0 条规则（完整归因链）：</b>磁盘上其实有<b>两个</b>规则文件。
  * {@code main.su} 为空（{@code RuleFileTemplate.ensureExists}，{@code rules/io/RuleFileTemplate.kt:12}
@@ -51,7 +51,7 @@ import org.spongepowered.asm.mixin.injection.At;
  * 的 {@code !endsWith(".su.md")} 已先把它挡在 DSL 列表外。故加载集只剩空的 {@code main.su} → 0 条规则。
  * 该前提由 {@code RuleSourceLocatorTest.emptyLoadSetWhenOnlyEmptyMainAndNonEmptyExamplesExist} 守护。</p>
  *
- * <p><b>本 mixin 修好的例子：</b>有效上限为 256 的物品（由规则抬到 256，或空规则集下原生即为 256）——
+ * <p><b>本 mixin 修好的例子：</b>有效上限为 256 的物品（由规则抬到 256，或空规则集下原生即为 256）：
  * 修复前 GUI 广告 {@code 256 × 倍率} 而真实只收 {@code 64 × 倍率}；修复后两者都是
  * {@code 256 × 倍率}，逐项相等。</p>
  *
@@ -70,8 +70,8 @@ import org.spongepowered.asm.mixin.injection.At;
  * 会丢掉倍率，等于把 4 倍升级包的首次插入从 {@code 4 × 上限} 降到 {@code 上限}，是对原模组行为的
  * 回归而不是修复。因此必须保留乘法结构，只替换乘法的左操作数在空槽时的取值。</p>
  *
- * <p><b>C2501 修正：不再 {@code @Shadow} 父类 {@code stacks} 字段（生产环境实证失效）。</b>
- * 旧实现写 {@code @Shadow protected NonNullList<ItemStack> stacks;}，运行期抛
+ * <p><b>不 {@code @Shadow} 父类 {@code stacks} 字段（生产环境实证失效）。</b>
+ * 若写成 {@code @Shadow protected NonNullList<ItemStack> stacks;}，运行期抛
  * {@code InvalidMixinException ... @Shadow field stacks was not located in the target class
  * com.cleanroommc.retrosophisticatedbackpacks.inventory.BackpackItemStackHandler}
  * （e2ee latest.log:10844-10845 实证）。根因不是类型名，而是 Mixin 的 {@code @Shadow} <b>字段</b>
@@ -85,12 +85,12 @@ import org.spongepowered.asm.mixin.injection.At;
  * （{@code javap -p} 实证该父类才有 {@code protected NonNullList<ItemStack> stacks}，目标类没有），
  * 因此无论描述符写成什么形态都找不到，把描述符改成 obf 侧形态不能修复本缺陷。</p>
  *
- * <p><b>替代取值（公开 API，无 shadow）：</b>改为经 Forge 公开接口
+ * <p><b>替代取值（公开 API，无 shadow）：</b>经 Forge 公开接口
  * {@code IItemHandler#getStackInSlot(int)} 读槽内栈。该方法是 {@code ItemStackHandler} 的实现
  * （{@code javap -c} 实证字节码为 {@code validateSlotIndex(index); return stacks.get(index);}），
- * 与旧 {@code @Shadow} 读到的是<b>同一个</b> {@code NonNullList} 元素、同一对象引用，因此取商逻辑与
+ * 与 {@code @Shadow} 字段读到的是<b>同一个</b> {@code NonNullList} 元素、同一对象引用，因此取商逻辑与
  * 结果逐字不变。<b>并且绕过描述符问题：</b>引用的是 Forge 接口方法（{@code getStackInSlot} 不在
- * MCP/SRG 映射表内，reobf 不改名），只有返回类型 {@code ItemStack} 参与重映射，不再需要写出
+ * MCP/SRG 映射表内，reobf 不改名），只有返回类型 {@code ItemStack} 参与重映射，源文件不写出
  * {@code NonNullList} 的类型描述符。</p>
  *
  * <p><b>为什么不 {@code @Shadow} 倍率字段（{@code BackpackWrapper} 类型）：</b>该类型不在编译类路径上。
@@ -106,14 +106,13 @@ import org.spongepowered.asm.mixin.injection.At;
  * <p><b>倍率如何精确取得（取商，不硬编码）：</b>目标方法原值就是
  * {@code baseline(槽内栈) × multiplier}。分子 {@code original} 与除数 {@code storedBaseline}
  * 来自对<b>同一个</b> {@code stacks.get(slot)} 的同一次求值，因此
- * {@code original == storedBaseline × multiplier} 是代数恒等，<b>与基线具体取值无关</b> ——
+ * {@code original == storedBaseline × multiplier} 是代数恒等，<b>与基线具体取值无关</b>：
  * 基线是 64（空槽经 {@code ItemStack#getItem()} 得到 {@code Items.AIR}）还是别的值，商都等于倍率。
  * 本项目 {@code ItemStackMixin}/{@code ItemMixin} 对空栈不做规则改写
  * （{@code StackContextResolver.fromStack} 对 {@code stack.isEmpty} 返回 null，
  * {@code applyDynamicStackLimit} 落回传入的 baseLimit），这只说明「当前基线恰好是 64」，
- * <b>不是本方案的前提</b>。这样取倍率不需要知道 {@code wrapper} 的类型，也不需要写死 64。
- * C2501 改动只换了「怎么读到槽内栈」这一层，<b>分子与除数仍取自同一次槽内求值</b>，故该恒等式与其
- * 下的全部边界结论不变。</p>
+ * <b>不是本恒等式的前提</b>。这样取倍率不需要知道 {@code wrapper} 的类型，也不需要写死 64。
+ * <b>分子与除数取自同一次槽内求值</b>，故无论用哪条路径读到槽内栈，该恒等式与其下的全部边界结论不变。</p>
  *
  * <p><b>真实失效条件：RSB 自身 {@code imul} 的 int 溢出（两个不同界限，不可并列）。</b>
  * 取商成立依赖 {@code original} 确实是 {@code baseline × multiplier} 的真积。RSB 用 {@code imul}
@@ -125,7 +124,7 @@ import org.spongepowered.asm.mixin.injection.At;
  *   <li><b>首个无保护的正向回绕</b> {@code multiplier = 2^26 + 1 = 67108865}（约 6710 万倍）：
  *       {@code imul} 得 {@code 64}（正数），商算成 {@code 1}，错且不被任何分支保护。</li>
  * </ul>
- * <p>两档都远超现实升级包量级，因此不为此增加防御代码，仅在此如实登记边界。详见 CDR §3.15。</p>
+ * <p>两档都远超现实升级包量级，因此不为此增加防御代码，仅在此如实登记边界。</p>
  */
 @Pseudo
 @Mixin(targets = "com.cleanroommc.retrosophisticatedbackpacks.inventory.BackpackItemStackHandler", remap = false)
@@ -152,7 +151,7 @@ abstract class RetroSophisticatedBackpacksStackLimitMixin {
         }
 
         // 经 Forge 公开接口读槽内栈（父类 ItemStackHandler#getStackInSlot 实现即 stacks.get(index)），
-        // 与旧 @Shadow stacks 读到同一元素；不用 @Shadow 是因为该字段声明在父类而非目标类。
+        // 与 @Shadow 字段读到的是同一元素；不用 @Shadow 是因为该字段声明在父类而非目标类。
         ItemStack stored = ((IItemHandler) (Object) this).getStackInSlot(slotIndex);
         // 非空槽：完全保留 RSB 原语义（槽内同类栈上限 × 倍率），不改变升级倍率含义。
         if (!stored.isEmpty()) {

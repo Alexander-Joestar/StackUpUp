@@ -192,8 +192,8 @@ object DslParser {
     }
 
     /**
-     * item 字面量在解析阶段一次定型（T7.2）：非法写法直接抛带列号与原因的错误，
-     * 不再静默回落为 pattern。列号指向字面量中的 `@` 字符。
+     * item 字面量在解析阶段一次定型：非法写法直接抛带列号与原因的错误，
+     * 不得静默降级为 pattern。列号指向字面量中的 `@` 字符。
      */
     private fun validateItemLiteral(literal: String, tokenColumn: Int) {
         val parsed = ItemLiteralSyntax.parse(literal)

@@ -291,7 +291,7 @@ class StackUpUpMixinConnector : IMixinConnector {
     internal fun shouldQueue(config: String, isModPresent: (String) -> Boolean, registry: List<LateMixinModule>): Boolean {
         val module = registry.firstOrNull { it.config == config }
         if (module == null) {
-            // T14.5 停止条件 3：不在模块表的配置不再无条件入队（原 ?: return true 会绕过模块检查静默全量装载）。
+            // 不在模块表的配置直接拒绝入队：放行会绕过 mod 在场检查并静默装载全部 late 配置。
             logger.error(
                 "Refusing to queue unknown late mixin config '{}': not registered in the module table",
                 config,
@@ -299,7 +299,7 @@ class StackUpUpMixinConnector : IMixinConnector {
             return false
         }
         if (!isModPresent(module.modId)) {
-            // T14.5 停止条件 2：optional 缺失必须留日志（原零日志跳过），required:false 配置同样覆盖。
+            // 所需 mod 缺失时跳过并留日志，两种配置前缀（普通与 required:false）走同一分支。
             logger.info("Skipping late mixin config '{}': required mod '{}' is not present", module.config, module.modId)
             return false
         }

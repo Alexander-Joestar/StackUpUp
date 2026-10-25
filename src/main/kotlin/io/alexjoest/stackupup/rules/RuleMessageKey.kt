@@ -1,18 +1,17 @@
 package io.alexjoest.stackupup.rules
 
 /**
- * 自有本地化键的统一模型（T8.1 A/B 收敛）。
+ * 自有本地化键的统一模型。
  *
- * 原 A 类（规则错误消息枚举）与原 B 类（`Constants.kt` 中 `StackUpUpIds` 的裸字符串键）
- * 收敛为单一枚举；每个条目持有完整 `translationKey`，与 lang 文件键一一对应，
+ * 每个条目持有完整 `translationKey`，与 lang 文件键一一对应，
  * 由 [io.alexjoest.stackupup.LocalizedMessages] 加载时校验枚举与文件键集合双向一致。
- * C 类 `@Config.LangKey`（`StackUpUpConfig` 的 11 处）保持 Forge 配置注解语义，不并入本模型。
+ * `@Config.LangKey` 注解的键（`StackUpUpConfig` 的 11 处）保持 Forge 配置注解语义，不并入本模型。
  *
  * 键名即事实源：重命名条目或键值属于兼容性变更，必须先同步两个 lang 文件，
- * 再由双语言完整性测试兜底。
+ * 再由双语言完整性测试护栏校验。
  */
 internal enum class RuleMessageKey(val translationKey: String) {
-    // ---- message.stackupup.rule_error.*（原 A 类） ----
+    // ---- message.stackupup.rule_error.* ----
     UNSUPPORTED_REVERSE_OPERATOR("message.stackupup.rule_error.unsupported_reverse_operator"),
     UNSUPPORTED_COMPARISON_OPERATOR("message.stackupup.rule_error.unsupported_comparison_operator"),
     UNSUPPORTED_OPERATOR_FOR_FIELD("message.stackupup.rule_error.unsupported_operator_for_field"),
@@ -62,7 +61,7 @@ internal enum class RuleMessageKey(val translationKey: String) {
     UNTERMINATED_QUOTED_LITERAL("message.stackupup.rule_error.unterminated_quoted_literal"),
     EMPTY_QUOTED_LITERAL("message.stackupup.rule_error.empty_quoted_literal"),
 
-    // ---- commands.stackupup.*（原 B 类） ----
+    // ---- commands.stackupup.* ----
     COMMAND_USAGE("commands.stackupup.usage"),
     COMMAND_RELOAD_SUCCESS("commands.stackupup.reload.success"),
     COMMAND_EDIT_SUCCESS("commands.stackupup.edit.success"),
@@ -95,7 +94,7 @@ internal enum class RuleMessageKey(val translationKey: String) {
     COMMAND_CACHE_INVALID_NUMBER("commands.stackupup.cache.invalid_number"),
     COMMAND_CACHE_NO_HELD_ITEM("commands.stackupup.cache.no_held_item"),
 
-    // ---- message.stackupup.*（原 B 类） ----
+    // ---- message.stackupup.* ----
     RULE_COMPLEXITY_PREFIX("message.stackupup.rule_complexity.prefix"),
     RULE_RELOAD_ERROR_PREFIX("message.stackupup.rule_reload_error.prefix"),
     RULE_COMPLEXITY_RULE_COUNT("message.stackupup.rule_complexity.rule_count"),
@@ -103,10 +102,10 @@ internal enum class RuleMessageKey(val translationKey: String) {
     RULE_COMPLEXITY_TOTAL_LENGTH("message.stackupup.rule_complexity.total_length"),
     RULE_LIMIT_CLAMP("message.stackupup.rule_limit.clamp"),
 
-    // ---- config.stackupup.*（原 B 类，仅供配置 GUI 标题） ----
+    // ---- config.stackupup.*（仅供配置 GUI 标题） ----
     CONFIG_TITLE("config.stackupup.title"),
 
-    // ---- tooltip.stackupup.*（原 B 类） ----
+    // ---- tooltip.stackupup.* ----
     TOOLTIP_CURRENT_MAX("tooltip.stackupup.current_max"),
     ;
 

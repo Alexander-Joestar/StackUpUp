@@ -9,7 +9,7 @@ import net.minecraftforge.oredict.OreDictionary
 /**
  * 运行时目标栈解析器。
  *
- * 负责把“显式 item/meta 或矿辞名”解析成当前真实存在的物品栈，
+ * 把「显式 item/meta 或矿辞名」解析成当前真实存在的物品栈，
  * 供客户端自动验收和服务端自动探针共用。
  */
 object DevTargetRuntimeResolver {
@@ -81,8 +81,7 @@ object DevTargetRuntimeResolver {
     )
 
     /**
-     * 开发期目标选择策略只服务自动验收，
-     * 并回到解析器内部后可以减少跨文件跳转。
+     * 从候选栈中选出自动验收的目标：显式 item/meta 优先，其次矿辞匹配，GT 物品排在前面。
      */
     internal fun selectCandidate(
         explicitItemId: String?,

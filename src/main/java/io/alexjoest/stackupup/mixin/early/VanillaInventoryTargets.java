@@ -20,13 +20,13 @@ import net.minecraft.tileentity.TileEntityShulkerBox;
 /**
  * 原版 {@code getInventoryStackLimit()I} 安全目标的编译期显式表。
  *
- * <p>登记表（docs/agent/t2b-原版目标表.md §2）与本集合、以及
+ * <p>本集合、登记表 docs/agent/t2b-原版目标表.md 与
  * {@link VanillaInventoryLimitMixin} 的 {@code @Mixin} 列表三者必须双向一致，
- * 由登记护栏测试 VanillaInventoryTargetsGuardTest 校验。表内目标全部为自洽写入面：
- * setter 落盘前重读同一上限夹取，或朴素写入不夹取（不截断即不吞物），原生返回值均为 64，
+ * 由护栏测试 VanillaInventoryTargetsGuardTest 校验。表内目标全部为自洽写入面：
+ * setter 在写入前重读同一上限夹取，或朴素写入不夹取（不截断即不吞物），原生返回值均为 64，
  * 因此替换返回值时不需要运行时 {@code original == 64} 哨兵判断。
  *
- * <p>表外排除（见 t2b §3）：InventoryLargeChest（转发上箱，条件断链）、TileEntityBeacon
+ * <p>表外排除：InventoryLargeChest（转发上箱，条件断链）、TileEntityBeacon
  * （主动收紧返回 1）、ContainerEnchantment 匿名子类（override 旁路基类 patch，自洽于 64）。
  */
 public final class VanillaInventoryTargets {

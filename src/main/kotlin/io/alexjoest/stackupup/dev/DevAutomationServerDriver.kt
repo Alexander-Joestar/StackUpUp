@@ -153,7 +153,7 @@ object DevAutomationServerDriver {
     }
 
     private fun runMatrix(server: MinecraftServer, report: AutomationReport) {
-        // 矩阵模式不再依赖外部注入的单场景临时规则，规则由 builtInMatrix 各场景 spec.rule 携带并批量注入。
+        // 矩阵模式的规则由 builtInMatrix 各场景 spec.rule 携带并批量注入，不使用外部单场景临时规则。
         val ruleLines = DevAutomationConfig.builtInMatrix.mapNotNull(DevProbeTargetSpec::rule)
         when (val injection = DevRuleInjector.ensureInjected(ruleLines)) {
             is DevRuleInjectionResult.Applied -> {
@@ -454,7 +454,7 @@ internal fun evaluateBoundaryProbe(
 }
 
 /**
- * 服务端自动化落盘报告。
+ * 服务端自动化报告生成与写入。
  *
  * 报告文件相对服务端运行目录（默认 `run/`）写入；最终状态由是否记录过失败决定。
  */

@@ -4,18 +4,18 @@ import io.alexjoest.stackupup.rules.RuleMessageKey
 import java.io.InputStream
 
 /**
- * 自有不可变译表（T8.1）。
+ * 自有不可变译表。
  *
  * 显式初始化点 [initialize]（由 `StackUpUp.preInit` 在客户端与服务端调用）加载
  * `en_us`/`zh_cn` 两个 lang 文件为不可变 map；缺文件、重复键、坏格式行、
  * 双语言键集合不一致、统一键模型缺键、表外键均 fail-fast，异常带文件与键名。
  *
- * [format] 是自有键的统一格式化入口，缺键绝不回落裸 key；
+ * [format] 是自有键的统一格式化入口，缺键绝不返回裸 key；
  * 全局 `LanguageMap` 只由 [io.alexjoest.stackupup.rules.RuleMessages.syncLanguage]
  * 作为客户端组件渲染的注入桥接使用，服务端路径不依赖它，也不依赖任何客户端事件。
  *
- * 兼容说明：规则层与既有测试可能在 preInit 之前首次格式化，[format] 内的幂等
- * [ensureInitialized] 兜底保证不会撞上未初始化状态；生产环境的加载时机仍由
+ * 规则层与既有测试可能在 preInit 之前首次格式化，[format] 内的幂等
+ * [ensureInitialized] 保证不会撞上未初始化状态；生产环境的加载时机仍由
  * preInit 显式控制。
  */
 internal object LocalizedMessages {
@@ -63,7 +63,7 @@ internal object LocalizedMessages {
     }
 
     /**
-     * 统一格式化入口（枚举键）。模板格式与旧 `I18n.translateToLocalFormatted` 一致（`String.format`）。
+     * 统一格式化入口（枚举键）。模板按 `String.format` 解析，与 Forge `I18n.translateToLocalFormatted` 一致。
      */
     fun format(key: RuleMessageKey, vararg args: Any): String {
         val table = activeTable()
@@ -75,7 +75,7 @@ internal object LocalizedMessages {
     }
 
     /**
-     * 统一格式化入口（字符串键）。非自有键直接 fail-fast，不回落裸 key。
+     * 统一格式化入口（字符串键）。非自有键直接 fail-fast，不返回裸 key。
      */
     fun format(translationKey: String, vararg args: Any): String {
         val key = RuleMessageKey.fromTranslationKey(translationKey)

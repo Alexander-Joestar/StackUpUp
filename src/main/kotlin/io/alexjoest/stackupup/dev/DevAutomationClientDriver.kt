@@ -53,7 +53,7 @@ class DevAutomationClientDriver(private val controller: DevAutomationController 
     }
 
     /**
-     * T8.0：输出客户端操作指示。客户端资源重载（F3+T）必须由人工在真实窗口操作——锁屏/无头环境下
+     * 输出客户端操作指示。客户端资源重载（F3+T）必须由人工在真实窗口操作，锁屏或无头环境下
      * 自动化注入不可行，且 F3+T 属于真实交互。本方法只在世界内未暂停（`currentScreen == null`）时被调用：
      * 主菜单/暂停菜单下 `currentScreen != null`，1.12.2 的 F3 处理块被整块跳过，此时提示按键必然 no-op。
      * 指示写入日志与指导文件，并记录重载前自有消息解析状态，供人工操作后对比。

@@ -9,6 +9,7 @@ import io.alexjoest.stackupup.rules.compile.RuleCompiler
 import io.alexjoest.stackupup.rules.compile.RuleSnapshot
 import net.minecraft.creativetab.CreativeTabs
 import net.minecraft.init.Bootstrap
+import net.minecraft.init.Items
 import net.minecraft.inventory.InventoryBasic
 import net.minecraft.inventory.Slot
 import net.minecraft.item.Item
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -622,6 +624,39 @@ class StackLimitHooksTest {
     }
 
     @Test
+    fun contentKeyCache_shouldNotThrowForAirStack() {
+        Bootstrap.register()
+        val stack = ItemStack(Items.AIR, 0, 0)
+
+        assertTrue(stack.isEmpty)
+        assertSame(Items.AIR, stack.item)
+        StackLimitHooks.cacheResolvedItemLimit(stack, 512)
+
+        assertEquals(512, StackLimitHooks.lookupResolvedItemLimit(stack))
+    }
+
+    @Test
+    fun contentKeyCache_shouldUseItemIdentityForUnregisteredItems() {
+        Bootstrap.register()
+        val firstItem = Item()
+        val secondItem = Item()
+        assertNull(firstItem.registryName)
+        assertNull(secondItem.registryName)
+        val firstStack = ItemStack(firstItem, 1, 0)
+        val secondStack = ItemStack(secondItem, 1, 0)
+
+        StackLimitHooks.cacheResolvedItemLimit(firstStack, 512)
+
+        assertEquals(512, StackLimitHooks.lookupResolvedItemLimit(firstStack))
+        assertNull(StackLimitHooks.lookupResolvedItemLimit(secondStack))
+
+        StackLimitHooks.cacheResolvedItemLimit(secondStack, 256)
+
+        assertEquals(512, StackLimitHooks.lookupResolvedItemLimit(firstStack))
+        assertEquals(256, StackLimitHooks.lookupResolvedItemLimit(secondStack))
+    }
+
+    @Test
     fun resolutionResult_shouldBeReusableViaContentKeyCache() {
         // 模拟 ItemMixin(写) + ItemStackMixin(读) 的 getMaxStackSize 契约：
         // 内层 getItemStackLimit 已按规则解析并写入内容键缓存，外层直接复用，不得在 128 上再乘 2。
@@ -782,14 +817,22 @@ class StackLimitHooksTest {
     @Test
     fun cachedLimit_shouldNotBeServedInsideOriginalBaselineBypass() {
         Bootstrap.register()
+        var bypassObserved = false
+        var cachedLimitDuringBaseline: Int? = null
         val item = object : Item() {
-            override fun getItemStackLimit(stack: ItemStack): Int = StackLimitHooks.lookupResolvedItemLimit(stack) ?: 64
+            override fun getItemStackLimit(stack: ItemStack): Int {
+                bypassObserved = StackLimitHooks.shouldBypassDynamicItemRules()
+                cachedLimitDuringBaseline = StackLimitHooks.lookupResolvedItemLimit(stack)
+                return cachedLimitDuringBaseline ?: 64
+            }
         }.setRegistryName(ResourceLocation("stackupup_test", "bypass_cache_item"))
         val stack = ItemStack(item, 1, 0)
         StackLimitHooks.cacheResolvedItemLimit(stack, 512)
 
-        // 基线解析在 bypass 中运行：不得把规则化缓存值泄漏进原始基线。
+        assertEquals(512, StackLimitHooks.lookupResolvedItemLimit(stack))
         assertEquals(64, StackLimitHooks.resolveOriginalBaseline(stack))
+        assertTrue(bypassObserved)
+        assertNull(cachedLimitDuringBaseline)
     }
 
     @Test

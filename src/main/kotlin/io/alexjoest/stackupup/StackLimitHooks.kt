@@ -4,6 +4,7 @@ import io.alexjoest.stackupup.core.InventoryStackLimitHook
 import io.alexjoest.stackupup.limit.RuleRuntime
 import io.alexjoest.stackupup.limit.StackContextResolver
 import io.alexjoest.stackupup.limit.StackLimitService
+import net.minecraft.item.Item
 import net.minecraft.item.ItemStack
 import net.minecraftforge.fml.common.Loader
 import java.util.Locale
@@ -18,10 +19,10 @@ object StackLimitHooks {
     /**
      * T4b：内容键缓存，替代 mark/consume 的实例身份 ThreadLocal。
      *
-     * 键只含真正参与堆叠计算的内容分量（itemId/meta），不持有 ItemStack 实例引用；
+     * 键只含真正参与堆叠计算的内容分量（Item 引用/meta），不持有 ItemStack 实例引用；
      * 同一实例变更 count/NBT 不会改变键，仍可复用缓存；变更 meta 后键随之变化，旧值不会被复用。
-     * 键覆盖依据 T6 已证明的字段覆盖：ITEM/MOD/TYPE/META/SIZE 由身份键分量承载，
-     * ORE 由 itemId+metadata 稳定决定，MATERIAL/TAB 由 item 实例（itemId）稳定决定。
+     * Item 引用承载 ITEM/MOD/TYPE 身份；metadata 决定 ORE 与元数据规则。
+     * MATERIAL/TAB 是 VALUE_CONTRIBUTED 字段，由 StackLimitService 的字段键承载，本内容键不覆盖。
      *
      * 失效：RuleRuntime.replaceRuntime 整体换新 [StackLimitService] 实例时，
      * 通过 [cacheServiceEpoch] 检测并清空；条目还携带写入时的服务引用，
@@ -417,19 +418,12 @@ object StackLimitHooks {
 /**
  * ItemStack 的内容可观察键（T4b）。
  *
- * 只取真正参与堆叠计算的内容分量（itemId/meta），不引用 ItemStack 实例；
- * count/NBT 变更不会改变键，因此不会使同一物品元数据的缓存失效。
- * itemId 取注册名；未注册物品（仅测试场景）退回类名，避免不同物品类共享同一键。
+ * 以 Item 引用和 metadata 区分缓存内容；MATERIAL/TAB 等 VALUE_CONTRIBUTED 字段不由本键表示。
+ * 不引用 ItemStack 实例；count/NBT 变更不会改变键。
  */
-data class StackContentKey(val itemId: String?, val metadata: Int) {
+data class StackContentKey(val item: Item, val metadata: Int) {
     companion object {
         @JvmStatic
-        fun fromStack(stack: ItemStack): StackContentKey {
-            val item = stack.item
-            return StackContentKey(
-                itemId = item.registryName?.toString() ?: item.javaClass.name,
-                metadata = stack.metadata,
-            )
-        }
+        fun fromStack(stack: ItemStack): StackContentKey = StackContentKey(stack.item, stack.metadata)
     }
 }

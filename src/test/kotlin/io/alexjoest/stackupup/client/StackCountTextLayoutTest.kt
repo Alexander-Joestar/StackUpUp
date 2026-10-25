@@ -59,8 +59,12 @@ class StackCountTextLayoutTest {
 
     @Test
     fun rawInteger_shouldUseThousandsSeparator() {
+        assertEquals("0", StackCountTextLayout.formatGroupedCount(0))
         assertEquals("1,024", StackCountTextLayout.formatGroupedCount(1024))
         assertEquals("80,000", StackCountTextLayout.formatGroupedCount(80000))
         assertEquals("1,000,000", StackCountTextLayout.formatGroupedCount(1000000))
+        assertEquals("-1,024", StackCountTextLayout.formatGroupedCount(-1024))
+        assertEquals("-2,147,483,648", StackCountTextLayout.formatGroupedCount(Int.MIN_VALUE))
+        assertEquals("2,147,483,647", StackCountTextLayout.formatGroupedCount(Int.MAX_VALUE))
     }
 }

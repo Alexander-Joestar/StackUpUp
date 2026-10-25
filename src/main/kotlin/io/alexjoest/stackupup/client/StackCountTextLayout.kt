@@ -3,7 +3,6 @@ package io.alexjoest.stackupup.client
 import io.alexjoest.stackupup.StackUpUp
 import io.alexjoest.stackupup.StackUpUpConfig
 import net.minecraft.client.gui.FontRenderer
-import java.util.Locale
 import kotlin.math.roundToInt
 
 object StackCountTextLayout {
@@ -186,7 +185,20 @@ object StackCountTextLayout {
 
     internal fun formatCappedCount(countI: Int): String = formatCompactCount(countI, cappedSegments)
 
-    internal fun formatGroupedCount(countI: Int): String = String.format(Locale.ROOT, "%,d", countI)
+    internal fun formatGroupedCount(countI: Int): String {
+        val digits = countI.toString()
+        val firstDigitIndex = if (digits[0] == '-') 1 else 0
+        val groupCount = (digits.length - firstDigitIndex - 1) / 3
+
+        return buildString(digits.length + groupCount) {
+            for (index in digits.indices) {
+                if (index > firstDigitIndex && (digits.length - index) % 3 == 0) {
+                    append(',')
+                }
+                append(digits[index])
+            }
+        }
+    }
 
     internal fun stripFormattingCodes(text: String): String {
         if (FORMAT_CODE_MARKER !in text) {

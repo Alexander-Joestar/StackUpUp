@@ -24,6 +24,7 @@
 ### 内部清理
 
 - 删掉了 Mystical Agriculture 精华再处理器的那条专用补丁：它的目标基类本来就由通用容量补丁覆盖，那条补丁只是重复登记。**6 台机器的行为不变**（0.2.5 里的扩容能力保留），此处不涉及任何功能增减。
+- 移除了 NuclearCraft 升级物品的堆叠上限配置（`compat.nuclearcraft.speedUpgradeLimit` / `energyUpgradeLimit`）及配套的 `NuclearCraftUpgradeStackLimitMixin`、`NuclearCraftCompat`。这类配置只能整体覆盖两种升级的上限，无法在通配规则生效后单独保留某个物品的原上限；需要保留时请改用规则 `item = nuclearcraft:upgrade@0 -> 64` 与 `item = nuclearcraft:upgrade@1 -> 64`，放在通配规则之后。NuclearCraft 的槽位/库存容量与不裁不丢两个补丁不受影响。
 
 ### English
 
@@ -47,6 +48,7 @@ This is a fix release: the previous "let containers report their own real capaci
 #### Internal cleanup
 
 - Removed the dedicated patch for the Mystical Agriculture essence reprocessors: their base class is already covered by the general capacity patch, so that entry only registered the same target twice. **The six machines behave exactly as before** — the expanded capacity from 0.2.5 is kept, and nothing is gained or lost here.
+- Removed the NuclearCraft upgrade item stack-limit settings (`compat.nuclearcraft.speedUpgradeLimit` / `energyUpgradeLimit`) together with `NuclearCraftUpgradeStackLimitMixin` and `NuclearCraftCompat`. Such settings could only override both upgrade types wholesale and had no way to keep one item's original limit once a wildcard rule applied; use the rules `item = nuclearcraft:upgrade@0 -> 64` and `item = nuclearcraft:upgrade@1 -> 64` after the wildcard rule instead. The NuclearCraft slot/inventory capacity patch and the no-cull/no-drop patch are unaffected.
 
 ## 0.2.5
 

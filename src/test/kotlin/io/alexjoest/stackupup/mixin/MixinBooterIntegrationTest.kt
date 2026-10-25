@@ -136,7 +136,7 @@ class MixinBooterIntegrationTest {
         )
 
         assertEquals(
-            setOf("NuclearCraftDistributorNoDropMixin", "NuclearCraftUpgradeStackLimitMixin"),
+            setOf("NuclearCraftDistributorNoDropMixin"),
             configMixins("mixins.stackupup.late.nuclearcraft.json"),
         )
         assertEquals(

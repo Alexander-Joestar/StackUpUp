@@ -64,20 +64,6 @@ class NuclearCraftMixinSourceTest {
     }
 
     @Test
-    fun nuclearCraftUpgradeConfigMixin_shouldRemainIndependentOfCapacitySwitch() {
-        val normalConfig = String(
-            Files.readAllBytes(Paths.get("src/main/resources/mixins.stackupup.late.nuclearcraft.json")),
-            Charsets.UTF_8,
-        )
-        val capacityConfig = String(
-            Files.readAllBytes(Paths.get("src/main/resources/mixins.stackupup.capacity.late.nuclearcraft.json")),
-            Charsets.UTF_8,
-        )
-        assertTrue(normalConfig.contains("NuclearCraftUpgradeStackLimitMixin"))
-        assertFalse(capacityConfig.contains("NuclearCraftUpgradeStackLimitMixin"))
-    }
-
-    @Test
     fun nuclearCraftDistributorNoDropMixin_shouldSkipCullAndDropWithoutRedirect() {
         val config = String(Files.readAllBytes(Paths.get("src/main/resources/mixins.stackupup.late.nuclearcraft.json")), Charsets.UTF_8)
         val source = String(
@@ -123,9 +109,9 @@ class NuclearCraftMixinSourceTest {
         )
 
         assertEquals(
-            listOf("NuclearCraftDistributorNoDropMixin", "NuclearCraftUpgradeStackLimitMixin"),
+            listOf("NuclearCraftDistributorNoDropMixin"),
             mixinNames(ordinary),
-            "NuclearCraft no-cull/no-drop and upgrade safety must stay in the ordinary late profile",
+            "NuclearCraft no-cull/no-drop safety must stay in the ordinary late profile",
         )
         assertEquals(
             listOf("NuclearCraftTileInventoryLimitMixin"),
@@ -133,7 +119,6 @@ class NuclearCraftMixinSourceTest {
             "NuclearCraft inventory capacity ownership must stay in the optional capacity profile",
         )
         assertFalse(capacity.contains("NuclearCraftDistributorNoDropMixin"), "capacity profile must not duplicate no-cull/no-drop safety")
-        assertFalse(capacity.contains("NuclearCraftUpgradeStackLimitMixin"), "capacity profile must not own upgrade safety")
         assertFalse(ordinary.contains("NuclearCraftTileInventoryLimitMixin"), "ordinary profile must not own capacity getters")
     }
 

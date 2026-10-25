@@ -49,6 +49,8 @@ English documentation: [README.en.md](README.en.md)
 5. `config/stackupup/*.su`，按文件名排序，排除 `user.su` 和示例文件；`main.su` 也属于这一步。
 6. `config/stackupup/user.su`。
 
+不写显式规则时，每件物品的上限就是通配规则算出的值，模组自己声明的小上限不会把它压回去；需要保留这类小上限时，作者要自己加 `item = <id>@<meta> -> <n>`，并放在通配规则之后。范例见 [docs/DSL-v2-规则示例.md](docs/DSL-v2-%E8%A7%84%E5%88%99%E7%A4%BA%E4%BE%8B.md#通配规则会放大模组自己声明的小上限)。
+
 详细写法见 [docs/DSL-v2-规则示例.md](docs/DSL-v2-%E8%A7%84%E5%88%99%E7%A4%BA%E4%BE%8B.md)。
 
 ## 命令
@@ -118,7 +120,7 @@ tab = buildingBlocks -> 256
 
 - `general.maxStackSize`：全局兼容最大堆叠上限，默认 `64`；规则结果和兼容入口都不会超过这个值。
 - `compat.vanilla.craftingSlotLimit`：工作台网格与合成结果槽上限，默认 `64`。`0` 保持原版/默认行为，大于 `0` 使用指定上限。这主要是性能（Performance）设置：按住 Shift 批量合成极大堆叠可能造成严重卡顿，不是平衡开关。实际上限还会受 `general.maxStackSize` 与物品/配方限制收紧。
-- `compat.nuclearcraft.speedUpgradeLimit` 与 `compat.nuclearcraft.energyUpgradeLimit`：NuclearCraft 速度/能量升级的堆叠上限，默认 `0`（保持 NuclearCraft 默认行为）；大于 `0` 时使用自定义上限。NuclearCraft 未加载时，这些设置不生效。
+- `compat.nuclearcraft` 不再提供改物品堆叠上限的配置项。NuclearCraft 的速度/能量升级（`nuclearcraft:upgrade@0` / `@1`）默认上限是 64；用了 `item = * -> 256` 这类通配规则后它们也会一起被放大，需要保留原上限时请自己写 `item = nuclearcraft:upgrade@0 -> 64` 和 `item = nuclearcraft:upgrade@1 -> 64`，并放在通配规则之后。范例与原理见 [DSL 规则示例](docs/DSL-v2-%E8%A7%84%E5%88%99%E7%A4%BA%E4%BE%8B.md#通配规则会放大模组自己声明的小上限)。这里移除的是物品上限配置，NuclearCraft 的槽位容量由容量扩展处理，与物品上限不是同一件事。
 - `compat.inventoryExpansion.enabled`：启动期库存容量扩展开关，默认 `true`（新/缺失配置采用 broad-default；已有配置中的显式 `false` 保持关闭）；显式 `false` 仅作为重启时的紧急回退。开启时注册结构化容量 getter transformer（命中声明 `IInventory` / `IItemHandler` / `Slot` 容量 getter 的实现者，含接口 default 方法与抽象基类的具体方法体）并加入可选 capacity Mixin 配置；关闭时跳过这些可选容量扩展。它不会关闭 ItemStack 规则、常驻 early/baseline 配置、普通 late 配置，或 `mixins.stackupup.baseline.early.json` 中调用 `resolveInventoryWriteLimit` 的专用 `InventoryWriteLimitMixin` 写入安全路径；`modIds` 也不会停用该 Mixin。
 - `debug.mergeLimitTrace`：诊断开关，默认 `false`。只在复现单个问题时逐次记录容器合并的槽位上限解析，不改变解析结果，日常游玩保持关闭。
 - `compat.inventoryStackLimitBlacklist.modIds`：仅对列出的 Mod 做选择性容量屏蔽，并跳过它的 capacity late 配置；空列表是 no-op。可用 `/stackupup inspect` 输出的候选作复核起点，但不是安全证明。

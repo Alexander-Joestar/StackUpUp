@@ -1,6 +1,5 @@
 package io.alexjoest.stackupup
 
-import io.alexjoest.stackupup.compat.nuclearcraft.NuclearCraftCompat
 import net.minecraftforge.common.config.Config
 
 @Config(modid = StackUpUp.CONFIG_ID, name = StackUpUp.PUBLIC_ID, category = "")
@@ -36,11 +35,6 @@ object StackUpUpConfig {
     @Config.LangKey("${StackUpUpIds.CONFIG_LANG_ROOT}.debug.name")
     val debug: Debug = Debug()
 
-    @JvmStatic
-    fun applyReloadControlledValues() {
-        NuclearCraftCompat.applyConfiguredUpgradeStackLimits()
-    }
-
     class General {
         @JvmField
         @Config.Comment("Enable the DSL v2 rules file.")
@@ -70,11 +64,6 @@ object StackUpUpConfig {
         @Config.Name("vanilla")
         @Config.LangKey("${StackUpUpIds.CONFIG_LANG_ROOT}.compat.vanilla.name")
         val vanilla: Vanilla = Vanilla()
-
-        @JvmField
-        @Config.Name("nuclearcraft")
-        @Config.LangKey("${StackUpUpIds.CONFIG_LANG_ROOT}.compat.nuclearcraft.name")
-        val nuclearcraft: NuclearCraft = NuclearCraft()
 
         @JvmField
         @Config.Name("inventoryStackLimitBlacklist")
@@ -115,24 +104,6 @@ object StackUpUpConfig {
         @Config.RangeInt(min = 0)
         @Config.RequiresMcRestart
         var craftingSlotLimit: Int = 64
-    }
-
-    class NuclearCraft {
-        @JvmField
-        @Config.Comment(
-            "Speed upgrade stack limit. Values above 0 set a custom limit; 0 keeps NuclearCraft's native behavior.",
-        )
-        @Config.LangKey("${StackUpUpIds.CONFIG_LANG_ROOT}.compat.nuclearcraft.speedUpgradeLimit.name")
-        @Config.RangeInt(min = 0)
-        var speedUpgradeLimit: Int = 0
-
-        @JvmField
-        @Config.Comment(
-            "Energy upgrade stack limit. Values above 0 set a custom limit; 0 keeps NuclearCraft's native behavior.",
-        )
-        @Config.LangKey("${StackUpUpIds.CONFIG_LANG_ROOT}.compat.nuclearcraft.energyUpgradeLimit.name")
-        @Config.RangeInt(min = 0)
-        var energyUpgradeLimit: Int = 0
     }
 
     class Client {

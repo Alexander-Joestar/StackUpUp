@@ -55,6 +55,11 @@ order is:
 5. `config/stackupup/*.su`, sorted by file name, excluding `user.su` and example files; `main.su` is included in this step.
 6. `config/stackupup/user.su`.
 
+Without an explicit rule, an item's limit is whatever the wildcard rules compute; a smaller limit that a mod declares for
+itself is not restored. To keep such a limit, the pack author has to add `item = <id>@<meta> -> <n>` after the wildcard
+rule. Examples are in
+[docs/DSL-v2-规则示例.md](docs/DSL-v2-%E8%A7%84%E5%88%99%E7%A4%BA%E4%BE%8B.md#通配规则会放大模组自己声明的小上限).
+
 See [docs/DSL-v2-规则示例.md](docs/DSL-v2-%E8%A7%84%E5%88%99%E7%A4%BA%E4%BE%8B.md) (Chinese) for syntax examples.
 
 ## Commands
@@ -136,7 +141,7 @@ after changing either setting.
 
 - `general.maxStackSize`: global compatibility stack limit, default `64`; rule results and compatibility entry points are clamped to this value.
 - `compat.vanilla.craftingSlotLimit`: workbench grid and crafting-result slot limit, default `64`. `0` keeps vanilla/default behavior; values above `0` use the custom limit. This is mainly a Performance setting: holding Shift to batch-craft very large stacks can cause severe lag, not a balance switch. The effective limit can still be reduced by `general.maxStackSize` and item/recipe limits.
-- `compat.nuclearcraft.speedUpgradeLimit` and `compat.nuclearcraft.energyUpgradeLimit`: NuclearCraft speed/energy upgrade stack limits, default `0` (keep NuclearCraft's native behavior); values above `0` use a custom limit. These settings have no effect when NuclearCraft is not loaded.
+- `compat.nuclearcraft` no longer offers settings that change item stack limits. NuclearCraft speed/energy upgrades (`nuclearcraft:upgrade@0` / `@1`) default to 64; a wildcard rule such as `item = * -> 256` raises them too, so keep the original limit by writing `item = nuclearcraft:upgrade@0 -> 64` and `item = nuclearcraft:upgrade@1 -> 64` after the wildcard rule. See [docs/DSL-v2-规则示例.md](docs/DSL-v2-%E8%A7%84%E5%88%99%E7%A4%BA%E4%BE%8B.md#通配规则会放大模组自己声明的小上限) for the examples and the reason. What was removed is the item-limit setting; NuclearCraft slot capacity is handled by capacity expansion and is a different matter.
 - `compat.inventoryExpansion.enabled`: startup inventory-capacity expansion switch, default `true` for new or missing configuration (broad-default); an existing explicit `false` remains off, and setting `false` is a restart-time emergency fallback. When enabled it registers the structural capacity getter transformer (capacity getters declared by `IInventory` / `IItemHandler` / `Slot` implementations, including interface `default` methods and concrete method bodies on abstract classes) and queues optional capacity Mixin configs. When off, those optional capacity hooks are skipped; ItemStack rules, always-loaded early/baseline configs, and ordinary late configs remain. The dedicated `InventoryWriteLimitMixin` in `mixins.stackupup.baseline.early.json` still calls `resolveInventoryWriteLimit`; neither this switch nor `modIds` disables that writer-safety path.
 - `debug.mergeLimitTrace`: diagnostic switch, default `false`. It logs each container merge slot-limit resolution for a single reproduction and does not change the resolved value; leave it off in normal play.
 - `compat.inventoryStackLimitBlacklist.modIds`: selectively bypass capacity expansion for listed mods and skip their capacity-late configs; an empty list is a no-op. `/stackupup inspect` can suggest a candidate, but is not a safety proof.

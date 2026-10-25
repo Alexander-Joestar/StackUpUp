@@ -30,12 +30,15 @@
 
 ### 配置结构
 
-`StackUpUpConfig` 的配置分为 `general`、`compat`、`client` 和 `debug` 四组（`src/main/kotlin/io/alexjoest/stackupup/StackUpUpConfig.kt:19-37`）。`general.maxStackSize` 是全局兼容上限，默认值为
+`StackUpUpConfig` 的配置分为 `general`、`compat`、`client` 和 `debug` 四组（`src/main/kotlin/io/alexjoest/stackupup/StackUpUpConfig.kt:18-36`）。`general.maxStackSize` 是全局兼容上限，默认值为
 `64`；`compat.vanilla.craftingSlotLimit` 是工作台网格与合成结果槽的性能上限，默认值为 `64`，`0` 保持原版/默认行为，
-而不是平衡设置。NuclearCraft 兼容配置位于 `compat.nuclearcraft`：`speedUpgradeLimit` 和 `energyUpgradeLimit` 默认值为
-`0`，分别表示保留 NuclearCraft 的默认升级堆叠上限；正值才覆盖对应升级类型。`debug.mergeLimitTrace` 默认 `false`，
-只门控容器合并上限解析的诊断日志，不改变解析结果（`StackUpUpConfig.kt:162-169`）。配置重载由
-`StackUpUpConfig.applyReloadControlledValues()` 统一应用。
+而不是平衡设置。`compat.inventoryExpansion` 与 `compat.inventoryStackLimitBlacklist` 见下段；`compat` 组没有
+NuclearCraft 子配置，升级物品的堆叠上限也不经配置项调整，改由规则文件显式限定，范例与原理见
+[DSL 规则示例的「通配规则会放大模组自己声明的小上限」](DSL-v2-%E8%A7%84%E5%88%99%E7%A4%BA%E4%BE%8B.md#通配规则会放大模组自己声明的小上限)：
+`item = nuclearcraft:upgrade@0 -> 64` / `item = nuclearcraft:upgrade@1 -> 64`。NuclearCraft 的槽位与库存容量由
+`NuclearCraftTileInventoryLimitMixin` 与容量扩展处理，同样没有对应的配置键。`debug.mergeLimitTrace` 默认 `false`，
+只门控容器合并上限解析的诊断日志，不改变解析结果（`StackUpUpConfig.kt:138-145`）。配置变更由 `StackUpUp.handleConfigChanged`
+执行 `ConfigManager.sync` 并刷新容量黑名单；规则重载仍走 `/stackupup reload` 或 `RuleRuntimeCoordinator`。
 
 启动容量策略由 `InventoryExpansionStartupConfig` 在 coremod 阶段从 `config/stackupup.cfg` 读取并缓存，修改后必须重启。`compat.inventoryExpansion.enabled` 默认 `true`（新/缺失配置采用 broad-default；已有配置中的显式 `false` 保持关闭）；显式 `false` 仅作为重启时的紧急回退，控制结构化容量 getter transformer 与可选 capacity Mixin 配置；OFF 不会停用 ItemStack 规则、ordinary late 配置、常驻 early/baseline 配置或其中的专用写入安全 Mixin。`compat.inventoryStackLimitBlacklist.modIds` 是唯一容量黑名单输入：空列表为 no-op，所列 Mod 的可归属接收端/受支持公开 owner 按 Forge `ownedPackages` 精确包边界绕过容量扩展，并跳过该 Mod 的 capacity late 配置，不会禁用其 ordinary/safety 配置。继承黑名单父类或实现其接口本身不排除 addon；共享 ownerless 对象、私有 delegate、receiverless 构造路径仍可能 UNKNOWN。已加载但无归属包的 Mod 会导致启动检查失败，未加载 ID 记录无效果；当前没有 `classNames` 黑名单配置。
 

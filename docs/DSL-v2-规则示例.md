@@ -185,6 +185,48 @@ item in ["minecraft:egg", "minecraft:snowball"] -> 128
 
 未闭合的引号（如 `"minecraft:wool`）或空引号（`""`）会直接报错并指向开引号所在列。
 
+### 通配规则会放大模组自己声明的小上限
+
+模组可以在自己的 `Item#getItemStackLimit` 里声明小于 64 的上限。一条 `item = *` 通配规则命中该物品后，规则算出多少就是最终上限，模组声明的那个小数值不会再把结果压回去。
+
+举例，NuclearCraft 的升级物品 `nuclearcraft:upgrade` 把自己的上限写在 `NCConfig.upgrade_stack_sizes` 里，默认 `{64, 64}`、配置范围为 `1..64`，`meta = 0` 是速度升级、`meta = 1` 是能量升级（`MetaEnums$UpgradeType`、`ItemUpgrade#getItemStackLimit`）。整合包写入 `item = * -> 256` 之后，这两类升级也会一起变成 256。要保留模组原本的小上限，必须用显式的 item 规则单独锁住：
+
+```su
+item = nuclearcraft:upgrade@0 -> 64
+item = nuclearcraft:upgrade@1 -> 64
+```
+
+两条规则都必须在通配规则**之后**：后命中的动作作用于前一结果，`-> 64` 是 SET，把结果覆盖为 64。顺序写反时，后面的 `item = * -> 256` 会把显式规则的结果改掉。
+
+改动物品上限没有对应配置项，只能走规则。原因见下一节：配置项给出的只是一个数值，无法在通配规则生效之后把单个物品挑出来。规则上下文不带容器信息，上面两条显式规则给的是物品级上限，各容器的实际写入上限取「该容器自己的容量」与这个数值的较小值，因此箱子、玩家背包与 NuclearCraft 升级槽内的这两类升级都停在 64，容量本身更小的容器保持自己的小值。容量那一侧由容量扩展处理，与这里讨论的物品上限是两条独立链路，也没有槽位级的配置键。
+
+#### 为什么只能用规则，配置项做不到
+
+`StackLimitService` 有一条单通配 SET 快路径（`limit/StackLimitService.kt:22-46`）。当整个规则快照恰好只有一条规则、它的 matcher 是正向 `item = *`、动作只有一个 `SET` 时，`resolve` 完全不进入通用规则求值：
+
+```text
+baseLimit > 1  →  直接返回该 SET 的值（再夹到 1..general.maxStackSize）
+baseLimit <= 1 →  直接返回 baseLimit
+```
+
+这条路径只读取 `baseLimit > 1` 这一个判定，`baseLimit` 的具体数值被丢弃。于是模组声明的那个上限根本没有进入结果：`baseLimit` 是 1 时保持 1，是 2、8、16 还是 64 时一律变成规则值。
+
+配置项在这个位置没有介入点。它只能给出一个数值，而单通配 SET 快路径一旦成立就不再逐物品求值，任何「这一项保持原值」的表达都必须先让快路径失效。规则可以做到：再加一条规则，`singleWildcardSetLimit` 就不成立（要求 `snapshot.rules.singleOrNull()`），求值回到按行顺序执行的通用路径，显式 item 规则才有机会命中并把结果覆盖成 64。
+
+需要保留物品原值时，`mod = nuclearcraft -> 64` 这类按 mod 的通配 SET 也会命中该 mod 下原本 `baseLimit <= 1` 的物品，把工具变成可堆叠。整组限定时要加 `size > 1` 守卫：
+
+```su
+mod = nuclearcraft && size > 1 -> 64
+```
+
+`size` 读的是规则上下文的原始 `baseLimit`（见上方字段表），不读前面动作已经算出的结果，守卫因此只排除工具这类不可堆叠物品：`baseLimit = 1` 的工具保持 1，`baseLimit = 64` 的升级得到 64。这条规则对整个 mod 的可堆叠物品统一给出同一个值，需要个别物品再高一点时，在它之后补一条更精确的 `item = ...@meta` 规则。
+
+不加守卫的写法只适合确实要连工具一起改上限的场景。
+
+没有通配规则时，模组本来的上限仍然是基线：没有被任何规则命中的物品直接得到它自己的 `getItemStackLimit` 结果。
+
+上面两个说法都可以用真实代码核对：规则范例过 `DslParser.parseLine`，快路径行为过 `StackLimitService.resolve`。本节不据此宣称任何第三方写入路径已经验证，只描述规则求值本身的输入与输出。
+
 ### `.su` 中的注释和模组条件
 
 纯 `.su` 的规则行会在加载时移除以下注释；`.su` 的 `if ... end` 条件预处理发生在注释清理之前：

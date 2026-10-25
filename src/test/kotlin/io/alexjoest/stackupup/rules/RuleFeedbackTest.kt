@@ -50,7 +50,6 @@ class RuleFeedbackTest {
     fun complexityWarning_shouldPreserveTranslationKey() {
         val previous = StackUpUpConfig.general.ruleComplexityWarnings
         StackUpUpConfig.general.ruleComplexityWarnings = true
-        StackUpUpConfig.applyReloadControlledValues()
         try {
             val report = RuleReloadReport(
                 file = File("run/config/stackupup/main.su"),

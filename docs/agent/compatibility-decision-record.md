@@ -443,6 +443,27 @@ RSB 专用 capacity late Mixin：`mixins.stackupup.capacity.late.retrosophistica
 
 **证据边界（如实记录）。** `BdLibMixinSourceTest` 是结构检查（源文本注解形状、编译产物常量池、配置登记、connector 判定与 hook 契约），`bdLibCapacityHook_shouldExpandOnlyOnVanillaLimitAndRespectBypass` 只调用真实 hook 而不经 Mixin 装载。**未**验证：注入在真实 MC 启动中命中、扩容后的写入行为与 remainder 等式、客户端 F3+T。三项均为 UNKNOWN，需要一次含 bdlib/gendustry 的服务端矩阵才能推进。
 
+### 3.17 NuclearCraft 升级物品上限改为规则限定（2026-10-23，C2600 执行，用户决定）
+
+**决策。** 移除改 NuclearCraft 升级物品上限的兼容配置，改由整合包作者用显式 DSL 规则限定。本文 §3.10-B 与 §5.2 中记载的 `NuclearCraftUpgradeStackLimitMixin`、`NuclearCraftCompat`、`MixinToggles.nuclearCraft`、`compat.nuclearcraft.speedUpgradeLimit` / `energyUpgradeLimit` 全部保持原文，仅作历史证据，不再描述当前树。
+
+**移除内容（提交 `67e5beb`）。** `compat.nuclearcraft` 配置块（`StackUpUpConfig.NuclearCraft`、两个 `speedUpgradeLimit` / `energyUpgradeLimit` 字段）、`compat/nuclearcraft/NuclearCraftCompat.kt`、`mixin/late/nuclearcraft/NuclearCraftUpgradeStackLimitMixin.java`、`StackUpUpConfig.applyReloadControlledValues()` 及其三个调用点，以及 `lang/en_us.lang`、`lang/zh_cn.lang` 中对应的 5 条键。移除后 `mixins.stackupup.late.nuclearcraft.json` 只注册 `NuclearCraftDistributorNoDropMixin`。
+
+**理由（源码事实）。** 该配置只能整体覆盖 `NCConfig.upgrade_stack_sizes` 的 `[0]`（速度）与 `[1]`（能量）两项，控制的是「把 NuclearCraft 自己声明的数值改成另一个数值」，而不是「在规则求值之后把某个物品的上限固定住」。`StackLimitService.resolve` 的单通配 SET 快路径（`limit/StackLimitService.kt:22-46`）在快照只有一条正向 `item = *` 且动作单一 SET 时，只读 `baseLimit > 1` 这一个判定就返回规则值，`baseLimit` 的具体数值（即 NuclearCraft 声明的小上限）不参与结果。要保留这类原上限，必须让快照里出现第二条规则以退出快路径，并按行顺序用显式 item 规则覆盖回来——这只能用规则表达，配置项没有对应位置。
+
+**替代方案（当前生效）。** 整合包作者在通配规则之后写：
+
+```su
+item = nuclearcraft:upgrade@0 -> 64
+item = nuclearcraft:upgrade@1 -> 64
+```
+
+NuclearCraft 的 `meta = 0` 为速度升级、`meta = 1` 为能量升级（`MetaEnums$UpgradeType`），`NCConfig.upgrade_stack_sizes` 默认 `{64, 64}`、范围 `1..64`。范例与求值顺序说明见 `docs/DSL-v2-规则示例.md` 的「通配规则会放大模组自己声明的小上限」。
+
+**保留内容与边界。** `NuclearCraftTileInventoryLimitMixin`（槽位/库存容量）与 `NuclearCraftDistributorNoDropMixin`（不裁不丢）与升级物品上限无关，继续注册，不受本次移除影响。NuclearCraft 升级槽不做单独配置，升级物品上限只有规则这一个入口：`item = nuclearcraft:upgrade@0 -> 64` 对 `nuclearcraft:upgrade` 的 `meta = 0` 给出物品级上限 64，规则上下文（`StackContext`）不携带容器信息，各容器的实际写入上限取该容量与这个数值的较小值，因此箱子、玩家背包与升级槽内的堆叠都不会超过 64。槽位与库存容量那一侧由 `NuclearCraftTileInventoryLimitMixin` 和容量扩展处理，没有与之对应的配置键。
+
+**证据边界。** 规则范例已用真实 `DslParser.parseLine` 回读，快路径行为已用真实 `StackLimitService.resolve` 回读（`baseLimit` 取 1/2/8/16/64，单通配 SET 下除 1 外一律得到规则值；加第二条显式规则后 `meta = 0` 得到 64）。**未**验证：真实客户端/服务端中 NuclearCraft 升级物品的实际显示与写入行为变化，属 UNKNOWN。
+
 ## 4. 当前限制
 
 1. **历史广泛动态 ASM 限制（已删除）**：删除提交 `9cff8e7` 前，`DynamicCompatTransformer` patch 基类可能传播到没有覆盖方法的第三方子类；静态目标表不能穷举第三方实现。该风险与 profile/probe/skip 表均保留作历史审计证据。该广泛 replacement layer 当前不存在；§1.3 所述可选窄 `InventoryStackLimitTransformer` 仅处理 IInventory getter，不能因此给未知第三方写入路径升级结论。没有源码或可重复运行证据的条目仍统一为 **无源码不可判定**。

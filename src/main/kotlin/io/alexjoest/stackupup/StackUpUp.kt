@@ -47,7 +47,6 @@ class StackUpUp {
     private fun handleConfigChanged() {
         ConfigManager.sync(CONFIG_ID, Config.Type.INSTANCE)
         StackLimitHooks.refreshInventoryStackLimitBlacklist()
-        StackUpUpConfig.applyReloadControlledValues()
     }
 
     @SubscribeEvent
@@ -190,10 +189,7 @@ class StackUpUp {
         }
 
         @JvmStatic
-        fun reload(): RuleReloadReport = RuleRuntimeCoordinator.run {
-            StackUpUpConfig.applyReloadControlledValues()
-            reload()
-        }.also { report ->
+        fun reload(): RuleReloadReport = RuleRuntimeCoordinator.reload().also { report ->
             proxy?.markRuleStatusDirty()
             logReloadReport(report)
         }

@@ -9,7 +9,11 @@ import net.minecraft.command.CommandBase
 import net.minecraft.command.CommandException
 import net.minecraft.command.ICommandSender
 import net.minecraft.command.WrongUsageException
+import net.minecraft.entity.EntityLivingBase
+import net.minecraft.item.Item
+import net.minecraft.item.ItemStack
 import net.minecraft.server.MinecraftServer
+import net.minecraft.util.EnumHand
 import net.minecraft.util.math.BlockPos
 import net.minecraft.util.text.TextComponentTranslation
 import java.awt.Desktop
@@ -26,7 +30,7 @@ class CommandStackUpUp internal constructor(
     private val setState: (String, Boolean) -> Unit = StackUpUp::setState,
     private val inspect: (ICommandSender, InspectSelector) -> InspectionReport = { sender, selector -> InventoryInspection.loaded().inspect(sender, selector) },
 ) : CommandBase() {
-    private val subcommands = arrayOf(SUBCOMMAND_RELOAD, SUBCOMMAND_EDIT, SUBCOMMAND_STATE, "inspect")
+    private val subcommands = arrayOf(SUBCOMMAND_RELOAD, SUBCOMMAND_EDIT, SUBCOMMAND_STATE, "inspect", SUBCOMMAND_CACHE)
 
     constructor() : this(StackUpUp::getState, StackUpUp::setState)
 
@@ -53,6 +57,7 @@ class CommandStackUpUp internal constructor(
             SUBCOMMAND_EDIT -> openRulesFile(sender)
             SUBCOMMAND_STATE -> handleStateCommand(sender, args)
             SUBCOMMAND_INSPECT -> handleInspectCommand(sender, args)
+            SUBCOMMAND_CACHE -> handleCacheCommand(sender, args)
             else -> throw WrongUsageException(getUsage(sender))
         }
     }
@@ -72,6 +77,7 @@ class CommandStackUpUp internal constructor(
         2 -> when (args[0]) {
             SUBCOMMAND_STATE -> getListOfStringsMatchingLastWord(args, STATE_ACTION_GET, STATE_ACTION_SET)
             SUBCOMMAND_INSPECT -> getListOfStringsMatchingLastWord(args, "slot", "block")
+            SUBCOMMAND_CACHE -> getListOfStringsMatchingLastWord(args, CACHE_ACTION_SET, CACHE_ACTION_CLEAR, CACHE_ACTION_LIST)
             else -> mutableListOf()
         }
         3 -> when {
@@ -122,6 +128,81 @@ class CommandStackUpUp internal constructor(
     }
 
     private fun configList(key: String, values: List<String>): String = "S:$key <\n${values.joinToString("\n")}\n>"
+
+    /**
+     * `/stackupup cache`：临时调试覆盖，只写内存中的已解析上限内容缓存。
+     *
+     * 语义只由参数个数决定（1 参=手持，2 参=item+limit(meta=0)，3 参=item+meta+limit），
+     * 不从物品 ID 的冒号数量猜 meta。
+     */
+    private fun handleCacheCommand(sender: ICommandSender, args: Array<out String>) {
+        if (!sender.canUseCommand(4, getName())) throw CommandException(RuleMessageKey.COMMAND_CACHE_PERMISSION.translationKey)
+        val cacheArgs = args.drop(1)
+        when (cacheArgs.getOrNull(0)) {
+            CACHE_ACTION_SET -> handleCacheSet(sender, cacheArgs)
+            CACHE_ACTION_CLEAR -> handleCacheClear(sender, cacheArgs)
+            CACHE_ACTION_LIST -> {
+                if (cacheArgs.size != 1) throw WrongUsageException(RuleMessageKey.COMMAND_CACHE_USAGE.translationKey)
+                handleCacheList(sender)
+            }
+            else -> throw WrongUsageException(RuleMessageKey.COMMAND_CACHE_USAGE.translationKey)
+        }
+    }
+
+    private fun handleCacheSet(sender: ICommandSender, cacheArgs: List<String>) {
+        if (cacheArgs.size !in 2..4) throw WrongUsageException(RuleMessageKey.COMMAND_CACHE_USAGE.translationKey)
+        val (item, meta) = cacheTarget(sender, cacheArgs.dropLast(1))
+        val limit = parseCacheNumber(cacheArgs.last(), 1)
+        val stored = StackLimitHooks.setResolvedItemLimit(item, meta, limit)
+        sender.reply(RuleMessageKey.COMMAND_CACHE_SET_SUCCESS.translationKey, itemIdOf(item), meta, stored)
+    }
+
+    private fun handleCacheClear(sender: ICommandSender, cacheArgs: List<String>) {
+        val (item, meta) = cacheTarget(sender, cacheArgs)
+        val removed = StackLimitHooks.evictResolvedItemLimit(item, meta)
+        sender.reply(
+            if (removed) RuleMessageKey.COMMAND_CACHE_CLEAR_SUCCESS.translationKey else RuleMessageKey.COMMAND_CACHE_CLEAR_MISSING.translationKey,
+            itemIdOf(item),
+            meta,
+        )
+    }
+
+    private fun handleCacheList(sender: ICommandSender) {
+        val entries = StackLimitHooks.resolvedContentCacheEntries()
+        sender.reply(RuleMessageKey.COMMAND_CACHE_LIST_HEADER.translationKey, entries.size)
+        entries.forEach { entry ->
+            sender.reply(RuleMessageKey.COMMAND_CACHE_LIST_ENTRY.translationKey, entry.itemId ?: "UNKNOWN", entry.meta, entry.value)
+        }
+    }
+
+    /** set 去掉末尾 limit 后与 clear 共用同一套目标解析：1 参=手持，2 参=item(meta=0)，3 参=item+meta。 */
+    private fun cacheTarget(sender: ICommandSender, cacheArgs: List<String>): Pair<Item, Int> = when (cacheArgs.size) {
+        1 -> heldStack(sender).let { it.item to it.metadata }
+        2 -> parseCacheItem(cacheArgs[1]) to 0
+        3 -> parseCacheItem(cacheArgs[1]) to parseCacheNumber(cacheArgs[2], 0)
+        else -> throw WrongUsageException(RuleMessageKey.COMMAND_CACHE_USAGE.translationKey)
+    }
+
+    private fun heldStack(sender: ICommandSender): ItemStack {
+        val entity = sender.commandSenderEntity as? EntityLivingBase
+            ?: throw CommandException(RuleMessageKey.COMMAND_CACHE_NO_HELD_ITEM.translationKey)
+        val mainHand = entity.getHeldItem(EnumHand.MAIN_HAND)
+        if (!mainHand.isEmpty) return mainHand
+        val offHand = entity.getHeldItem(EnumHand.OFF_HAND)
+        if (!offHand.isEmpty) return offHand
+        throw CommandException(RuleMessageKey.COMMAND_CACHE_NO_HELD_ITEM.translationKey)
+    }
+
+    private fun parseCacheItem(value: String): Item =
+        Item.getByNameOrId(value) ?: throw CommandException(RuleMessageKey.COMMAND_CACHE_INVALID_ITEM.translationKey, value)
+
+    private fun parseCacheNumber(value: String, minimum: Int): Int {
+        val parsed = value.toIntOrNull()
+        if (parsed == null || parsed < minimum) throw CommandException(RuleMessageKey.COMMAND_CACHE_INVALID_NUMBER.translationKey, value)
+        return parsed
+    }
+
+    private fun itemIdOf(item: Item): String = item.registryName?.toString() ?: "UNKNOWN"
 
     private fun handleStateCommand(sender: ICommandSender, args: Array<out String>) {
         when (args.getOrNull(1)) {
@@ -198,6 +279,10 @@ class CommandStackUpUp internal constructor(
         private const val SUBCOMMAND_EDIT = "edit"
         private const val SUBCOMMAND_STATE = "state"
         private const val SUBCOMMAND_INSPECT = "inspect"
+        private const val SUBCOMMAND_CACHE = "cache"
+        private const val CACHE_ACTION_SET = "set"
+        private const val CACHE_ACTION_CLEAR = "clear"
+        private const val CACHE_ACTION_LIST = "list"
         private const val STATE_ACTION_GET = "get"
         private const val STATE_ACTION_SET = "set"
         private const val STATE_VALUE_TRUE = "true"

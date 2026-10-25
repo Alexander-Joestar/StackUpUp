@@ -84,6 +84,16 @@ internal enum class RuleMessageKey(val translationKey: String) {
     COMMAND_INSPECT_TRUNCATED("commands.stackupup.inspect.truncated"),
     COMMAND_INSPECT_CONFIG("commands.stackupup.inspect.config"),
     COMMAND_INSPECT_WARNING("commands.stackupup.inspect.warning"),
+    COMMAND_CACHE_USAGE("commands.stackupup.cache.usage"),
+    COMMAND_CACHE_PERMISSION("commands.stackupup.cache.permission"),
+    COMMAND_CACHE_SET_SUCCESS("commands.stackupup.cache.set_success"),
+    COMMAND_CACHE_CLEAR_SUCCESS("commands.stackupup.cache.clear_success"),
+    COMMAND_CACHE_CLEAR_MISSING("commands.stackupup.cache.clear_missing"),
+    COMMAND_CACHE_LIST_HEADER("commands.stackupup.cache.list_header"),
+    COMMAND_CACHE_LIST_ENTRY("commands.stackupup.cache.list_entry"),
+    COMMAND_CACHE_INVALID_ITEM("commands.stackupup.cache.invalid_item"),
+    COMMAND_CACHE_INVALID_NUMBER("commands.stackupup.cache.invalid_number"),
+    COMMAND_CACHE_NO_HELD_ITEM("commands.stackupup.cache.no_held_item"),
 
     // ---- message.stackupup.*（原 B 类） ----
     RULE_COMPLEXITY_PREFIX("message.stackupup.rule_complexity.prefix"),

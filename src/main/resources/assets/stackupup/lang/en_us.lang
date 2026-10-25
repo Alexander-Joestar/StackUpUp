@@ -42,7 +42,7 @@ config.stackupup.compat.nuclearcraft.speedUpgradeLimit.tooltip=Speed upgrade sta
 config.stackupup.compat.nuclearcraft.energyUpgradeLimit.tooltip=Energy upgrade stack limit. Values above 0 set a custom limit; 0 keeps NuclearCraft's native behavior.
 config.stackupup.compat.inventoryStackLimitBlacklist.modIds.tooltip=Select Forge mod IDs whose attributable owned-package inventories bypass capacity expansion and whose capacity mixins are skipped; an empty list is a no-op and does not change existing expansion behavior. Unlisted mods remain eligible when enabled. Shared ownerless objects, optional inherited constructors and private delegates remain UNKNOWN. Review unsafe containers and restart after changes; this does not prove third-party compatibility.
 
-commands.stackupup.usage=/stackupup <reload|edit|state|inspect>
+commands.stackupup.usage=/stackupup <reload|edit|state|inspect|cache>
 commands.stackupup.inspect.usage=/stackupup inspect [slot N] | inspect block <x> <y> <z> <none|down|up|north|south|west|east> [slot N]
 commands.stackupup.inspect.player_required=Open-container inspection requires a server player; consoles must use inspect block.
 commands.stackupup.inspect.permission=You do not have permission to inspect inventories.
@@ -63,6 +63,16 @@ commands.stackupup.edit.failed=Failed to open rules file: %s
 commands.stackupup.state.get=%s state is %s
 commands.stackupup.state.set=Set %s to %s
 commands.stackupup.state.missing=%s state is missing
+commands.stackupup.cache.usage=/stackupup cache set <limit> | cache set <item> <limit> | cache set <item> <meta> <limit> | cache clear [item] [meta] | cache list
+commands.stackupup.cache.permission=You do not have permission to modify the resolved limit cache.
+commands.stackupup.cache.set_success=Stored temporary resolved limit for %s meta %s: %s (cleared by reload and restart)
+commands.stackupup.cache.clear_success=Removed the cached resolved limit for %s meta %s.
+commands.stackupup.cache.clear_missing=No cached resolved limit for %s meta %s; nothing to clear.
+commands.stackupup.cache.list_header=Cached resolved limits (%s entries; temporary, cleared by reload and restart):
+commands.stackupup.cache.list_entry=item = %s@%s -> %s
+commands.stackupup.cache.invalid_item=Unknown item: %s
+commands.stackupup.cache.invalid_number=Invalid number: %s (limit must be >= 1, meta must be >= 0)
+commands.stackupup.cache.no_held_item=This form needs a held item; use cache set <item> [meta] <limit> or cache clear <item> [meta] from the console.
 
 message.stackupup.rule_complexity.prefix=[StackUpUp] Rule complexity warning:
 message.stackupup.rule_reload_error.prefix=[StackUpUp] Rule load errors:

@@ -53,7 +53,7 @@ English documentation: [README.en.md](README.en.md)
 
 ## 命令
 
-命令：`/stackupup reload`、`/stackupup edit`、`/stackupup state get <name>`、`/stackupup state set <name> <value>`、`/stackupup inspect [slot N]`、`/stackupup inspect block <x> <y> <z> <none|down|up|north|south|west|east> [slot N]`。
+命令：`/stackupup reload`、`/stackupup edit`、`/stackupup state get <name>`、`/stackupup state set <name> <value>`、`/stackupup inspect [slot N]`、`/stackupup inspect block <x> <y> <z> <none|down|up|north|south|west|east> [slot N]`、`/stackupup cache set <limit>`、`/stackupup cache set <item> <limit>`、`/stackupup cache set <item> <meta> <limit>`、`/stackupup cache clear [item] [meta]`、`/stackupup cache list`。
 
 - `inspect` 只读检查服务端玩家当前打开的容器；`inspect slot N` 仅检查指定的容器槽位。控制台/命令方块可使用已加载区块中的 `inspect block x y z none|down|up|north|south|west|east [slot N]`，对该位置询问普通库存或指定朝向的 item-handler capability。
 - 默认最多列出 8 个槽位；报告显示 Container、Slot、库存/handler 对象的完整类名和本次报告内的对象编号，并尽可能展示由 Forge `ownedPackages` 推导的 modId 候选。对象编号只在该报告中有效；多个候选标为歧义，未知归属显示 UNKNOWN。类名仅为诊断证据，当前不能用类名配置黑名单。`InvWrapper.getInv()` 是受支持的公开 delegate 访问器；其他 handler 的不可见 delegate 不反射读取，明确标为 UNKNOWN。
@@ -63,6 +63,24 @@ English documentation: [README.en.md](README.en.md)
 - `edit`：打开主规则文件，仅客户端可用。
 - `state get <name>`：读取当前存档 `<save>/data/stackupup/main.su.md` 中的 state；其他 `.su.md` 不共享这些 state。
 - `state set <name> <value>`：修改同一文件中的 state；`<value>` 不区分大小写，接受 `true` / `false` 以及 `1` / `0`、`yes` / `no`、`on` / `off`；仅当该写入使任一 gate 的求值结果实际变化时才触发 `reload`。
+
+`cache` 是**临时调试覆盖**，权限等级 4（与 `inspect` 一致），只写内存中的已解析上限缓存，不写规则文件，也不是新的规则来源：
+
+```text
+/stackupup cache set <limit>
+/stackupup cache set <item> <limit>
+/stackupup cache set <item> <meta> <limit>
+/stackupup cache clear
+/stackupup cache clear <item> [meta]
+/stackupup cache list
+```
+
+- 三种 `set` 形式由**参数个数**决定语义，不从物品 ID 里的冒号数量推测 meta：`set <limit>` 取执行者的主手物品，主手为空时取副手，meta 来自该手持物品（控制台与命令方块没有手持物品，必须使用显式形式）；`set <item> <limit>` 等价于 `meta = 0`；`set <item> <meta> <limit>` 显式给出两者。
+- `<limit>` 必须 `>= 1`，`<meta>` 必须 `>= 0`，`<item>` 必须是已存在的注册名（如 `minecraft:egg`）；任一项不满足时命令直接报错，不做静默回退，也不写入任何值。写入值最终受 `general.maxStackSize` 约束。
+- `clear` 不带参数时清掉执行者手持物品对应的那一条（主手优先，空则副手），`clear <item> [meta]` 按显式 key 清除，缺省 meta 为 `0`；`list` 只列出当前缓存里的条目（注册名、meta、值）。
+- 覆盖只改变该 item+meta 的**已解析上限**，即 `ItemStack#getMaxStackSize()` / `Item#getItemStackLimit()` 走的那份缓存；它不修改库存容量 getter，也不新增任何写入路径分支，写入仍走既有 resolver。**抬高物品上限并不等于「任何 64 上限容器都能多装」**：写入上限里**库存上限那一侧**按站点由两个 resolver 分别给出，最终结果还被 slot 侧上限一起夹住。多数站点走带 `target` 的 `StackLimitHooks.resolveInventoryWriteLimit` 重载（`InventoryWriteLimitMixin`、`ContainerInsertHooks.resolveLimit`、`SlotLimitMixin` → `resolvePlacementSlotLimit` 都传接收端），该重载只对 `NATIVE64_WRITER_CAPABILITY_TARGETS` 里已登记的原版类（`InventoryPlayer`、`TileEntityChest`、`TileEntityDispenser`、`TileEntityShulkerBox`、`TileEntityBrewingStand`）在接收端报告 64 时改用 `min(general.maxStackSize, 物品上限)`；除此之外，包括报告 64 的第三方容器，结果都是 `min(库存上限, 物品上限)`，仍被卡在 64。此外，容量 getter 已被容量扩展转换、不再报告 64 的容器按转换后的实际上限放行。玩家背包的合并与拾取路径（`canMergeStacks`、`addResource`）走的是另一个 resolver `StackLimitHooks.resolveInventoryClampLimit`：它不查 `NATIVE64_WRITER_CAPABILITY_TARGETS`，在容量扩展启用时直接返回 `min(该 getter 报告的上限, 物品上限)`，因此这条路径的放宽来自「getter 已被容量扩展转换、不再报告 64」，与 5 类登记表无关。举例：`cache set minecraft:egg 256` 之后塞进一个未变换、报告 64 的第三方容器，写入上限仍是 64，不会多装；塞进箱子、潜影盒走上述 native-64 路径放宽，塞进玩家背包则按已被转换的 getter 放宽。这与用规则把上限设高是**同一条既有行为**，不是 cache 命令新开的能力，本文也不据此重新判定任何容量站点的安全性（仍按各站点证据逐条判定）。
+- **生命周期：值随时可能消失。** 写入目标是现有的已解析上限内容缓存 `resolvedItemLimitCache`：`/stackupup reload` 成功发布新快照时会换新规则服务实例，缓存按服务 epoch 整表清空；任何规则快照替换或矿辞索引替换走同一入口，含 `state set` 触发的自动 reload 以及服务端启动（`FMLServerStartedEvent`）时的生命周期 reload。只有内存副本，没有持久化，服务端进程结束（含重启）后不会恢复，要长期生效请写规则文件。（反过来不成立：reload 若因规则文件解析错误而未发布新快照，运行态和缓存都不变，此时的覆盖值仍在，但这不是它可以依赖的保留承诺。）
+- **这是服务端缓存，没有同步通道。** 命令只注册在服务端命令表，也只作用于该服务端实例；没有把覆盖值发给客户端的网络包。专用服务器上客户端是另一个进程，客户端显示的堆叠上限仍由**客户端自己加载的规则**决定，不会因为这条命令而改变：要让显示对得上，只能在客户端侧写相同规则。单人/内置服务器里客户端与服务端共用一个 JVM，因而共用同一份静态缓存，显示可能跟着变化，但那是共享内存的结果，不是网络同步。清表的时机两侧不同：单人游戏里重进世界会启动新的集成服务器，缓存随之清空；专用服务器上服务端缓存只在重启或显式 `/stackupup reload` 时清空，而客户端进程只在启动时加载一次规则，重进世界并不会让它重新加载。所以两侧最终都会回到各自规则算出的值——那是“覆盖值消失（或从未同步）后的自然结果”，不是把覆盖值同步过去。不要把这个命令写成“已同步”。
 
 若 `config/stackupup/main.su` 尚不存在而旧 `config/stackupup-rules.su` 存在，首次 DSL `reload` 会把旧文件纳入 legacy fallback 并创建主文件；此后 `reload` 可能不再加载旧文件，其中的规则可能不再生效，迁移行为仍未定型。
 

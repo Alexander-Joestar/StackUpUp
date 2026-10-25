@@ -294,6 +294,39 @@ reload。直接编辑规则文件、修改 `.su` 或修改配置目录中的 `.s
 
 当前 `state get` 的底层缺失值和显式 `false` 都是 `false`；命令层因此可能把显式 `false` 与未声明状态显示成同一类“状态不存在”提示。
 
+## cache 命令：临时调试覆盖
+
+`/stackupup cache` 是给调试用的**临时覆盖**入口，不是规则来源。语法（权限等级 4，与 `inspect` 一致）：
+
+```text
+/stackupup cache set <limit>
+/stackupup cache set <item> <limit>
+/stackupup cache set <item> <meta> <limit>
+/stackupup cache clear
+/stackupup cache clear <item> [meta]
+/stackupup cache list
+```
+
+三种 `set` 形式只由**参数个数**区分语义，规则文件里 `item = foo:bar@3` 那种冒号/`@` 解析不参与命令解析：
+
+| 形式 | 目标 key | 说明 |
+| --- | --- | --- |
+| `set <limit>` | 执行者手持物品 | 主手优先，主手为空时退到副手；meta 取自该手持堆叠的真实 meta。控制台与命令方块没有手持物品，必须用显式形式 |
+| `set <item> <limit>` | `item` + `meta = 0` | meta 不参与 |
+| `set <item> <meta> <limit>` | `item` + 指定 `meta` | 两者都显式给出 |
+
+- `<limit>` 必须 `>= 1`，`<meta>` 必须 `>= 0`，`<item>` 必须能被 `Item.getByNameOrId` 解析（Fail Fast：解析不到直接抛命令错误，不静默跳过）。写入值还受 `general.maxStackSize` 约束。
+- `clear` 不带参数时清掉执行者手持物品对应的那一条；`clear <item> [meta]` 按显式 key 清除，meta 缺省为 `0`。`list` 列出当前缓存条目（注册名、meta、值）。
+- 覆盖的是 item+meta 的**已解析上限**，也就是 `ItemStack#getMaxStackSize()` 与 `Item#getItemStackLimit()` 消费的那份结果；它不改库存容量 getter，也不新增写入路径分支，写入仍走既有 resolver。**抬高物品上限不等于「任何 64 上限容器都能多装」。** 写入上限里**库存上限那一侧**按站点由两个 resolver 分别给出，最终结果还被 slot 侧上限一起夹住。多数站点走带 `target` 的 `StackLimitHooks.resolveInventoryWriteLimit` 重载（`InventoryWriteLimitMixin`、`ContainerInsertHooks.resolveLimit`、`SlotLimitMixin` → `resolvePlacementSlotLimit` 都传接收端），该重载只在接收端报告字面 64 且接收端类已登记在 `NATIVE64_WRITER_CAPABILITY_TARGETS`（`InventoryPlayer`、`TileEntityChest`、`TileEntityDispenser`、`TileEntityShulkerBox`、`TileEntityBrewingStand`）时才返回 `min(general.maxStackSize, 物品上限)`；其余情况——包括报告 64 的第三方容器——一律 `min(库存上限, 物品上限)`，仍被卡在 64。容量 getter 已被容量扩展转换、不再报告 64 的容器则按转换后的实际上限放行。玩家背包的合并与拾取路径（`canMergeStacks`、`addResource`）走另一个 resolver `StackLimitHooks.resolveInventoryClampLimit`：它不查 `NATIVE64_WRITER_CAPABILITY_TARGETS`，容量扩展启用时直接返回 `min(该 getter 报告的上限, 物品上限)`，所以这条路径的放宽来自已转换的 getter，而不是 5 类登记表。举例：`cache set minecraft:egg 256` 后塞进一个未变换、报告 64 的第三方容器，写入上限仍是 64、不会多装；塞进箱子、潜影盒走上述 native-64 路径放宽，塞进玩家背包按已转换的 getter 放宽。这与用规则把上限设高是**同一条既有行为**，不是 cache 命令新开的能力，本文也不据此重新判定任何容量站点的安全性。
+
+**生命周期（重要）。** 写入目标是现有的 `resolvedItemLimitCache`（`StackLimitHooks` 中的同名字段）。该表由服务 epoch 驱动失效：`contentCacheFor` 发现当前 `StackLimitService` 实例与 epoch 不一致时整表 `clear()`。因此：
+
+- `/stackupup reload` 会经 `RuleRuntimeCoordinator.publishSuccessfulReload` → `RuleRuntime.replaceRuntime`（`RuleRuntimeCoordinator.kt:57-59`、`limit/RuleRuntime.kt:32-34`）换新服务实例，下一次访问缓存就整表清空，覆盖值随之消失。reload 若因规则解析错误而未发布新快照，则运行态与缓存都不变，此时的覆盖值仍在——但这不是可以依赖的保留承诺。
+- 任何规则快照替换或矿辞索引替换都走同一个 `replaceRuntime`，效果相同；包括 `state set` 使某个 gate 结果变化时触发的自动 reload，以及服务端启动时 `FMLServerStartedEvent` 触发的 reload。
+- 只有内存副本，没有任何持久化写入；服务端进程结束（含重启）后不会恢复。
+
+**服务端语义。** 命令由 `FMLServerStartingEvent` 注册到服务端命令表（`StackUpUp.kt:108-112`），只作用于服务端实例，代码里没有把覆盖值同步给客户端的网络包。专用服务器上客户端是独立进程，客户端显示的堆叠上限仍由**客户端自己加载的规则**决定，不会因这条命令改变；要让显示对得上，只能在客户端侧写相同规则。单人/内置服务器里两侧共用一个 JVM，因而共用同一份静态缓存，显示可能跟着变，但那是共享内存的结果，不是同步。两侧清表时机不同：单人游戏里重进世界会启动新的集成服务器，缓存随之清空；专用服务器上服务端缓存只在重启或显式 `/stackupup reload` 时清空，而客户端进程只在启动时加载一次规则，重进世界不会让它重新加载。因此两侧最终都回到各自规则算出的值——那是覆盖值消失（或从未同步）后的自然结果，不是把覆盖值同步过去。不要把它写成"已同步"。
+
 ## 当前有效加载顺序
 
 下面列的是 reload 后快照中的实际规则评估顺序；不存在的文件会跳过：
@@ -331,6 +364,8 @@ reload。直接编辑规则文件、修改 `.su` 或修改配置目录中的 `.s
 - fence `# `：fenced code block 内去掉前导空格后以 `# ` 开头的行结束当前 fence 的行为。
 - state reload：`state set` 改变值时，只有在任一 gate 求值结果实际变化时才触发自动 reload；重复写入相同值、写入未被
   gate 引用的状态或 gate 结果不变时不触发 reload 的行为。
+- `cache` 命令的运行时效果：条目写入后客户端/服务端显示面是否一致、reload 清表后游戏内观察到的数值变化，都还没有
+  真实运行记录；当前只由源码（`resolvedItemLimitCache` 的 epoch 清表与命令层分发）核对。
 
 ### 剩余解析器任务与验证边界
 

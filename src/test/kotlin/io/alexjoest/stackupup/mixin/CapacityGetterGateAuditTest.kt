@@ -39,6 +39,7 @@ class CapacityGetterGateAuditTest {
             "late/nuclearcraft/NuclearCraftTileInventoryLimitMixin.java",
             "late/refinedstorage/NetworkNodeStorageMonitorMixin.java",
             "late/retrosophisticatedbackpacks/RetroSophisticatedBackpacksStackLimitMixin.java",
+            "late/sophisticatedcore/SophisticatedCoreInventoryHandlerMixin.java",
             "late/techreborn/RebornCoreInventoryMixin.java",
         )
 

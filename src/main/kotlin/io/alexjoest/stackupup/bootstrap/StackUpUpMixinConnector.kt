@@ -21,6 +21,10 @@ import java.util.jar.JarFile
  * early/late 配置。容量配置额外受扩容开关、冲突状态和启动黑名单约束；Supergiant `ae2` 的
  * fallback 只检查已知 marker resource，不能证明一般的 mod 在场或归属。
  *
+ * Sophisticated Core 是唯一按目标类 gate 的容量配置：普通 mod jar 不会在 connector 之前进入
+ * `LaunchClassLoader` sources，因此资源探测失败后还要用 `ModDiscoverer.getModSources` 返回的
+ * 已发现 source 逐条核对精确 `.class` 条目。
+ *
  * 早期配置按顺序入队；某个入队操作失败时，之前成功入队的配置不会回滚，late 配置仍会继续处理。
  */
 class StackUpUpMixinConnector : IMixinConnector {
@@ -30,6 +34,8 @@ class StackUpUpMixinConnector : IMixinConnector {
         connectWith(
             conflicts = StackUpUpCore.ensureConflictState(),
             loadPolicy = { InventoryExpansionStartupConfig.load() },
+            isClassPresent = { className -> isClassPresentForConnector(className) },
+            discoveredModSources = { modId -> discoveredModSourcesForConnector(modId) },
         )
     }
 
@@ -38,6 +44,8 @@ class StackUpUpMixinConnector : IMixinConnector {
         loadPolicy: () -> InventoryExpansionStartupConfig.StartupPolicy,
         isModPresent: (String) -> Boolean = { modId -> isModPresentForConnector(modId) },
         queueConfiguration: (String) -> Unit = { config -> Mixins.addConfiguration(config) },
+        isClassPresent: (String) -> Boolean = { true },
+        discoveredModSources: (String) -> Set<File> = { modId -> discoveredModSourcesForConnector(modId) },
     ) {
         if (conflicts.isEmpty()) {
             val policy = loadPolicy()
@@ -53,6 +61,8 @@ class StackUpUpMixinConnector : IMixinConnector {
                 conflicts = conflicts,
                 isModPresent = isModPresent,
                 blacklistedModIds = policy.modIds.toSet(),
+                isClassPresent = isClassPresent,
+                discoveredModSources = discoveredModSources,
                 queueConfiguration = queueConfiguration,
             )
             return
@@ -62,6 +72,8 @@ class StackUpUpMixinConnector : IMixinConnector {
         connectLateWithClassicModules(
             conflicts = conflicts,
             isModPresent = isModPresent,
+            isClassPresent = isClassPresent,
+            discoveredModSources = discoveredModSources,
             queueConfiguration = queueConfiguration,
         )
     }
@@ -95,6 +107,8 @@ class StackUpUpMixinConnector : IMixinConnector {
         conflicts: List<String>,
         isModPresent: (String) -> Boolean = { modId -> isModPresentForConnector(modId) },
         blacklistedModIds: Set<String> = emptySet(),
+        isClassPresent: (String) -> Boolean = { true },
+        discoveredModSources: (String) -> Set<File> = { modId -> discoveredModSourcesForConnector(modId) },
         queueConfiguration: (String) -> Unit = { config -> Mixins.addConfiguration(config) },
     ) {
         connectLateInternal(
@@ -103,6 +117,8 @@ class StackUpUpMixinConnector : IMixinConnector {
             blacklistedModIds = blacklistedModIds,
             includeClassic = false,
             queueConfiguration = queueConfiguration,
+            isClassPresent = isClassPresent,
+            discoveredModSources = discoveredModSources,
         )
     }
 
@@ -110,6 +126,8 @@ class StackUpUpMixinConnector : IMixinConnector {
         conflicts: List<String>,
         isModPresent: (String) -> Boolean = { modId -> isModPresentForConnector(modId) },
         blacklistedModIds: Set<String> = emptySet(),
+        isClassPresent: (String) -> Boolean = { true },
+        discoveredModSources: (String) -> Set<File> = { modId -> discoveredModSourcesForConnector(modId) },
         queueConfiguration: (String) -> Unit = { config -> Mixins.addConfiguration(config) },
     ) {
         connectLateInternal(
@@ -118,6 +136,8 @@ class StackUpUpMixinConnector : IMixinConnector {
             blacklistedModIds = blacklistedModIds,
             includeClassic = true,
             queueConfiguration = queueConfiguration,
+            isClassPresent = isClassPresent,
+            discoveredModSources = discoveredModSources,
         )
     }
 
@@ -127,6 +147,8 @@ class StackUpUpMixinConnector : IMixinConnector {
         blacklistedModIds: Set<String>,
         includeClassic: Boolean,
         queueConfiguration: (String) -> Unit,
+        isClassPresent: (String) -> Boolean,
+        discoveredModSources: (String) -> Set<File>,
     ) {
         val normalModules = if (includeClassic) modules + classicModules else modules
         val capacityBlacklist = blacklistedModIds
@@ -157,11 +179,45 @@ class StackUpUpMixinConnector : IMixinConnector {
                 logger.info("Skipping capacity mixin config '{}': mod '{}' is blacklisted", config, modId)
                 continue
             }
-            if (!shouldQueue(config, isModPresent, capacityModules)) {
+            if (!shouldQueue(config, isModPresent, capacityModules, isClassPresent, discoveredModSources)) {
                 continue
             }
             queueConfiguration(config)
         }
+    }
+
+    internal fun isClassPresentForConnector(className: String): Boolean {
+        val resourceName = classEntryName(className)
+        val classLoaders = listOfNotNull(
+            Launch.classLoader,
+            javaClass.classLoader,
+            Thread.currentThread().contextClassLoader,
+        ).distinct()
+        return classLoaders.any { classLoader ->
+            try {
+                classLoader.getResource(resourceName) != null
+            } catch (e: Throwable) {
+                logger.warn("Class presence probe failed for '{}'", className, e)
+                false
+            }
+        }
+    }
+
+    /**
+     * 已发现 mod source 集合，直接取自 `ModDiscoverer.getModSources`，不扫描 mods 目录。
+     *
+     * connector 时机普通 mod jar 尚未进入 `LaunchClassLoader` sources，该集合是唯一的字节级证据；
+     * 查询失败时返回空集合并记录原因，由调用方保持 fail-closed。
+     */
+    internal fun discoveredModSourcesForConnector(modId: String): Set<File> = try {
+        ModDiscoverer.getModSources(modId)
+    } catch (e: Throwable) {
+        logger.warn(
+            "Discovered mod source lookup failed for '{}'; required sources are treated as absent",
+            modId,
+            e,
+        )
+        emptySet()
     }
 
     internal fun isModPresentForConnector(
@@ -288,7 +344,13 @@ class StackUpUpMixinConnector : IMixinConnector {
      */
     internal fun shouldQueue(config: String, isModPresent: (String) -> Boolean): Boolean = shouldQueue(config, isModPresent, modules)
 
-    internal fun shouldQueue(config: String, isModPresent: (String) -> Boolean, registry: List<LateMixinModule>): Boolean {
+    internal fun shouldQueue(
+        config: String,
+        isModPresent: (String) -> Boolean,
+        registry: List<LateMixinModule>,
+        isClassPresent: (String) -> Boolean = { true },
+        discoveredModSources: (String) -> Set<File> = { modId -> discoveredModSourcesForConnector(modId) },
+    ): Boolean {
         val module = registry.firstOrNull { it.config == config }
         if (module == null) {
             // 不在模块表的配置直接拒绝入队：放行会绕过 mod 在场检查并静默装载全部 late 配置。
@@ -303,8 +365,86 @@ class StackUpUpMixinConnector : IMixinConnector {
             logger.info("Skipping late mixin config '{}': required mod '{}' is not present", module.config, module.modId)
             return false
         }
+        if (module.config == SOPHISTICATED_CORE_CAPACITY_CONFIG &&
+            !sophisticatedCoreClassesPresent(module.modId, isClassPresent, discoveredModSources)
+        ) {
+            logger.info(
+                "Skipping late mixin config '{}': required Sophisticated Core classes are not present in classloader probes or discovered '{}' mod sources",
+                module.config,
+                module.modId,
+            )
+            return false
+        }
         return true
     }
+
+    /**
+     * 两个目标类必须同时在场：先查 classloader 三路资源（廉价路径），再查已发现 mod source 的精确条目。
+     *
+     * connector 时机普通 mod jar 通常尚未进入 `LaunchClassLoader` sources，资源探测失败不能直接判缺类。
+     */
+    private fun sophisticatedCoreClassesPresent(modId: String, isClassPresent: (String) -> Boolean, discoveredModSources: (String) -> Set<File>): Boolean =
+        SOPHISTICATED_CORE_CLASSES.all(isClassPresent) ||
+            isClassEntriesPresentInDiscoveredSources(modId, SOPHISTICATED_CORE_CLASSES, discoveredModSources)
+
+    /**
+     * 在 `ModDiscoverer` 已发现的该 mod source 中查找精确 `.class` 条目，同时支持 jar 与目录 source。
+     *
+     * 要求单个 source 同时包含全部目标类；空集合、缺任一条目与不可读 source 均 fail-closed。
+     */
+    internal fun isClassEntriesPresentInDiscoveredSources(
+        modId: String,
+        classNames: List<String>,
+        sourcesLookup: (String) -> Set<File> = { id -> discoveredModSourcesForConnector(id) },
+    ): Boolean {
+        val sources = sourcesLookup(modId)
+        if (sources.isEmpty()) {
+            logger.warn(
+                "No discovered mod sources for '{}'; required class entries '{}' cannot be verified",
+                modId,
+                classNames.joinToString(", "),
+            )
+            return false
+        }
+        for (source in sources) {
+            if (sourceClassesPresent(source, classNames)) {
+                logger.info("Discovered '{}' mod source '{}' contains all required class entries", modId, source)
+                return true
+            }
+        }
+        logger.warn(
+            "No discovered '{}' mod source contains all required class entries: {}",
+            modId,
+            classNames.joinToString(", "),
+        )
+        return false
+    }
+
+    private fun sourceClassesPresent(source: File, classNames: List<String>): Boolean {
+        val missing = if (source.isDirectory) {
+            classNames.filterNot { className -> File(source, classEntryName(className)).isFile }
+        } else {
+            try {
+                JarFile(source).use { jar ->
+                    classNames.filter { className -> jar.getEntry(classEntryName(className)) == null }
+                }
+            } catch (e: Throwable) {
+                logger.warn(
+                    "Unable to read discovered mod source '{}' ({}) for class entry verification",
+                    source,
+                    if (source.exists()) "unreadable archive" else "missing path",
+                    e,
+                )
+                return false
+            }
+        }
+        if (missing.isNotEmpty()) {
+            logger.info("Discovered mod source '{}' lacks class entries: {}", source, missing.joinToString(", "))
+        }
+        return missing.isEmpty()
+    }
+
+    private fun classEntryName(className: String): String = className.replace('.', '/') + ".class"
 
     internal data class LateMixinModule(val config: String, val modId: String)
 
@@ -337,6 +477,7 @@ class StackUpUpMixinConnector : IMixinConnector {
         LateMixinModule("mixins.stackupup.capacity.late.techreborn.json", "techreborn"),
         LateMixinModule("mixins.stackupup.capacity.late.rftools.json", "rftools"),
         LateMixinModule("mixins.stackupup.capacity.late.libnine.json", "libnine"),
+        LateMixinModule(SOPHISTICATED_CORE_CAPACITY_CONFIG, "scorelegacy"),
         LateMixinModule("mixins.stackupup.capacity.late.retrosophisticatedbackpacks.json", "retro_sophisticated_backpacks"),
         LateMixinModule("mixins.stackupup.capacity.late.bdlib.json", "bdlib"),
     )
@@ -350,6 +491,11 @@ class StackUpUpMixinConnector : IMixinConnector {
 
     private companion object {
         private const val AE2_MOD_ID = "ae2"
+        private const val SOPHISTICATED_CORE_CAPACITY_CONFIG = "mixins.stackupup.capacity.late.sophisticatedcore.json"
+        private val SOPHISTICATED_CORE_CLASSES = listOf(
+            "com.exiledradio.scorelegacy.inventory.InventoryHandler",
+            "com.exiledradio.scorelegacy.util.InventoryHelper\$1",
+        )
         private val AE2_SUPERGIANT_MARKERS = listOf(
             "ae2/api/inventories/InternalInventory.class",
             "ae2/util/inv/AppEngInternalInventory.class",

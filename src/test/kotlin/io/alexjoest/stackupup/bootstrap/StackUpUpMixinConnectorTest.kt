@@ -4,6 +4,8 @@ import io.alexjoest.stackupup.StackUpUpIds
 import io.alexjoest.stackupup.core.InventoryExpansionStartupConfig
 import io.alexjoest.stackupup.core.InventoryStackLimitHook
 import io.alexjoest.stackupup.core.resetInventoryExpansionForTesting
+import net.minecraft.launchwrapper.Launch
+import net.minecraft.launchwrapper.LaunchClassLoader
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -12,7 +14,10 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import java.nio.file.Files
 import java.nio.file.Path
+import java.util.jar.JarEntry
+import java.util.jar.JarOutputStream
 
 class StackUpUpMixinConnectorTest {
     @TempDir
@@ -92,6 +97,39 @@ class StackUpUpMixinConnectorTest {
         assertEquals(ordinaryModules(connector).map { it.config }, queued)
         assertTrue(queued.none { it.contains("capacity") })
         assertFalse(InventoryStackLimitHook.isExpansionEnabled())
+    }
+
+    @Test
+    fun classProbeUsesLaunchWrapperResourcesAndRejectsMissingClasses() {
+        val classResources = listOf(
+            "com/exiledradio/scorelegacy/inventory/InventoryHandler.class",
+            "com/exiledradio/scorelegacy/util/InventoryHelper\$1.class",
+        )
+        val jar = temporaryDirectory.resolve("SophisticatedCoreLegacy-1.1.0.jar")
+        JarOutputStream(Files.newOutputStream(jar)).use { output ->
+            classResources.forEach { resource ->
+                output.putNextEntry(JarEntry(resource))
+                output.write(byteArrayOf(0))
+                output.closeEntry()
+            }
+        }
+
+        val previousLaunchClassLoader = Launch.classLoader
+        val previousContextClassLoader = Thread.currentThread().contextClassLoader
+        val launchClassLoader = LaunchClassLoader(arrayOf(jar.toUri().toURL()))
+        try {
+            Launch.classLoader = launchClassLoader
+            Thread.currentThread().contextClassLoader = javaClass.classLoader
+            val connector = StackUpUpMixinConnector()
+
+            assertTrue(connector.isClassPresentForConnector("com.exiledradio.scorelegacy.inventory.InventoryHandler"))
+            assertTrue(connector.isClassPresentForConnector("com.exiledradio.scorelegacy.util.InventoryHelper\$1"))
+            assertFalse(connector.isClassPresentForConnector("com.exiledradio.scorelegacy.inventory.MissingHandler"))
+        } finally {
+            Launch.classLoader = previousLaunchClassLoader
+            Thread.currentThread().contextClassLoader = previousContextClassLoader
+            launchClassLoader.close()
+        }
     }
 
     private fun queueStartup(

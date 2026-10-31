@@ -1,0 +1,11 @@
+{
+  "required": false,
+  "package": "io.alexjoest.stackupup.mixin.late.sophisticatedcore",
+  "refmap": "${refmap}",
+  "target": "@env(DEFAULT)",
+  "compatibilityLevel": "JAVA_8",
+  "mixins": [
+    "SophisticatedCoreInventoryHandlerMixin",
+    "SophisticatedCoreInventoryHelperCloneMixin"
+  ]
+}

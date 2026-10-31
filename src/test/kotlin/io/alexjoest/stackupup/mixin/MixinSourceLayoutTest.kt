@@ -35,6 +35,17 @@ class MixinSourceLayoutTest {
         assertEquals(emptyList<String>(), nonMixinFiles)
     }
 
+    @Test
+    fun sophisticatedCoreRuntimeHelpers_shouldBeInCompatPackage() {
+        val compatRoot = Paths.get("src", "main", "java", "io", "alexjoest", "stackupup", "compat", "sophisticatedcore")
+        assertEquals(
+            setOf("SophisticatedCoreCapacity.java", "SophisticatedCoreStackLimitProvider.java"),
+            compatRoot.walkRegularFiles()
+                .map { compatRoot.relativize(it).toString().replace('\\', '/') }
+                .toSet(),
+        )
+    }
+
     private fun Path.walkRegularFiles(): Sequence<Path> {
         if (!exists()) {
             return emptySequence()

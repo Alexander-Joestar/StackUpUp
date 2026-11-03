@@ -26,8 +26,9 @@ public abstract class RenderItemMixin {
         float y,
         int color,
         Operation<Integer> original,
-        @Local(argsOnly = true) ItemStack stack
+        @Local(argsOnly = true) ItemStack stack,
+        @Local(argsOnly = true) String altText
     ) {
-        return StackRenderHooks.drawItemCountWithShadow(fontRenderer, text, x, y, color, stack.getCount());
+        return StackRenderHooks.drawItemCountWithShadow(fontRenderer, text, x, y, color, stack.getCount(), altText);
     }
 }

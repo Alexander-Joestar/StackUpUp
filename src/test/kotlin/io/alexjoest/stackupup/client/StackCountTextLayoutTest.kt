@@ -3,6 +3,7 @@ package io.alexjoest.stackupup.client
 import io.alexjoest.stackupup.StackUpUpConfig
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 
 class StackCountTextLayoutTest {
@@ -99,6 +100,34 @@ class StackCountTextLayoutTest {
             client.stackCountColorKHex = originalK
             client.stackCountColorMHex = originalM
             client.stackCountColorBHex = originalB
+            StackUpUpConfig.refreshStackCountColors()
+        }
+    }
+
+    @Test
+    fun itemCountColor_shouldKeepOriginalColorForAnyAltText() {
+        val originalColor = 0x123456
+        assertEquals(StackUpUpConfig.client.stackCountColorKRgb, StackRenderHooks.itemCountColor(1_000, null, originalColor))
+        assertEquals(originalColor, StackRenderHooks.itemCountColor(999, null, originalColor))
+        for (altText in listOf("1000", "2000", "§a1000")) {
+            assertEquals(originalColor, StackRenderHooks.itemCountColor(1_000, altText, originalColor))
+        }
+    }
+
+    @Test
+    fun configuredColors_shouldRequireSixHexDigits() {
+        val client = StackUpUpConfig.client
+        val original = client.stackCountColorKHex
+        try {
+            client.stackCountColorKHex = "#aBcDeF"
+            StackUpUpConfig.refreshStackCountColors()
+            assertEquals(0xABCDEF, client.stackCountColorKRgb)
+            for (invalid in listOf("#+12345", "#-12345", "#12345g", "123456", "#12345")) {
+                client.stackCountColorKHex = invalid
+                assertThrows(IllegalArgumentException::class.java) { StackUpUpConfig.refreshStackCountColors() }
+            }
+        } finally {
+            client.stackCountColorKHex = original
             StackUpUpConfig.refreshStackCountColors()
         }
     }

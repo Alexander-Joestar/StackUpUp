@@ -22,8 +22,10 @@ object StackUpUpConfig {
     }
 
     private fun parseStackCountColor(name: String, value: String): Int {
-        require(value.length == 7 && value[0] == '#') { "client.$name must use #RRGGBB" }
-        return value.substring(1).toIntOrNull(16) ?: error("client.$name must use #RRGGBB")
+        require(value.length == 7 && value[0] == '#' && value.drop(1).all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+            "client.$name must use #RRGGBB"
+        }
+        return value.substring(1).toInt(16)
     }
 
     @JvmField

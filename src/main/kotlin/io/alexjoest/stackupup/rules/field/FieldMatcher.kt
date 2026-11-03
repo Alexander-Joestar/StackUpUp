@@ -126,9 +126,14 @@ internal class StringSetAnyMatcher(
     private val selector: (StackContext) -> Iterable<String>,
     private val valueMatcher: StringMatcher,
     private val negate: Boolean,
+    private val missingValuePolicy: MissingValuePolicy,
 ) : FieldMatcher {
     override fun matches(context: StackContext): Boolean {
-        val matched = selector(context).any { valueMatcher.matches(it) }
+        val values = selector(context)
+        if (values.none() && missingValuePolicy == MissingValuePolicy.NEVER_MATCH) {
+            return false
+        }
+        val matched = values.any { valueMatcher.matches(it) }
         return if (negate) !matched else matched
     }
 

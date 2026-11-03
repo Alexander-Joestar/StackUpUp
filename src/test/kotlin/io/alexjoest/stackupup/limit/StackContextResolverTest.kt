@@ -1,5 +1,7 @@
 package io.alexjoest.stackupup.limit
 
+import io.alexjoest.stackupup.rules.RuleField
+import io.alexjoest.stackupup.rules.compile.RuleCompiler
 import net.minecraft.creativetab.CreativeTabs
 import net.minecraft.init.Blocks
 import net.minecraft.init.Bootstrap
@@ -8,9 +10,56 @@ import net.minecraft.item.ItemStack
 import net.minecraft.util.ResourceLocation
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class StackContextResolverTest {
+    @Test
+    fun shouldMatchGtMaterialPropertiesAndFlagsThroughDsl() {
+        Bootstrap.register()
+        val restoreResolver = GregTechMaterialResolver.installContextResolverForTesting {
+            ResolvedGregTechMaterial(
+                name = "steel",
+                properties = setOf("ingot", "dust"),
+                flags = setOf("generate_plate", "flammable"),
+            )
+        }
+        val item = Item().setRegistryName(ResourceLocation("gregtech", "meta_ingot"))
+        val context = StackContextResolver.fromStack(ItemStack(item, 1, 0), 64) ?: error("context missing")
+
+        try {
+            assertTrue(RuleCompiler.compileLine("materialProperty = ingot -> 128", 1).matches(context))
+            assertFalse(RuleCompiler.compileLine("materialProperty = fluid -> 128", 1).matches(context))
+            assertTrue(RuleCompiler.compileLine("materialFlag = generate_plate -> 128", 1).matches(context))
+            assertFalse(RuleCompiler.compileLine("materialFlag = no_smashing -> 128", 1).matches(context))
+            assertEquals(listOf("dust", "ingot").joinToString("\u0000"), RuleField.MATERIAL_PROPERTY.cacheKeyValue(context))
+            assertEquals(listOf("flammable", "generate_plate").joinToString("\u0000"), RuleField.MATERIAL_FLAG.cacheKeyValue(context))
+        } finally {
+            restoreResolver()
+        }
+    }
+
+    @Test
+    fun missingGtMaterialShouldNotMatchPositiveOrNegativePropertyAndFlagRules() {
+        Bootstrap.register()
+        val item = Item().setRegistryName(ResourceLocation("example", "item"))
+        val stack = ItemStack(item, 1, 0)
+        val noGtMaterial = GregTechMaterialResolver.resolveContextForTesting(stack, gregTechLoaded = false)
+        val restoreResolver = GregTechMaterialResolver.installContextResolverForTesting { noGtMaterial }
+        val context = StackContextResolver.fromStack(stack, 64) ?: error("context missing")
+
+        try {
+            assertFalse(RuleCompiler.compileLine("materialProperty = ingot -> 128", 1).matches(context))
+            assertFalse(RuleCompiler.compileLine("materialProperty != ingot -> 128", 1).matches(context))
+            assertFalse(RuleCompiler.compileLine("materialFlag = generate_plate -> 128", 1).matches(context))
+            assertFalse(RuleCompiler.compileLine("materialFlag != generate_plate -> 128", 1).matches(context))
+            assertEquals(emptySet<String>(), context.materialProperties)
+            assertEquals(emptySet<String>(), context.materialFlags)
+        } finally {
+            restoreResolver()
+        }
+    }
+
     @Test
     fun shouldNormalizeItemStackToUnifiedContext() {
         Bootstrap.register()
@@ -68,6 +117,8 @@ class StackContextResolverTest {
         assertEquals(emptySet<String>(), context.oreNames)
         assertEquals("", context.tab)
         assertEquals("", context.material)
+        assertEquals(emptySet<String>(), context.materialProperties)
+        assertEquals(emptySet<String>(), context.materialFlags)
     }
 
     @Test

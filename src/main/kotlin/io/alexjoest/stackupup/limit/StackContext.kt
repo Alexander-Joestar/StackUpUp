@@ -10,8 +10,8 @@ import net.minecraft.item.ItemStack
  * 都先收敛为这个结构，再交给规则引擎处理。
  *
  * 身份字段 `modId` 与 `type` 由 [itemId] 的命名空间和 [ItemStack] 每次访问就地推导；
- * 开销大的可选字段 [oreNames]、[tab]、[material] 只在首次访问时计算。
- * 没有物品栈时（例如只关心 itemId/meta 的调用方）[type] 取 `item`，其余三个可选字段为空。
+ * 开销大的可选字段只在首次访问时计算。
+ * 没有物品栈时（例如只关心 itemId/meta 的调用方）[type] 取 `item`，可选字段为空。
  */
 class StackContext(val itemId: String, val metadata: Int, val baseLimit: Int, private val stack: ItemStack? = null) {
     val modId: String get() = itemId.substringBefore(':')
@@ -26,7 +26,13 @@ class StackContext(val itemId: String, val metadata: Int, val baseLimit: Int, pr
         stack?.item?.creativeTab?.tabLabel.orEmpty()
     }
 
-    val material: String by lazy(LazyThreadSafetyMode.NONE) {
-        stack?.let { GregTechMaterialResolver.resolveMaterial(it) } ?: ""
+    private val resolvedMaterial by lazy(LazyThreadSafetyMode.NONE) {
+        stack?.let(GregTechMaterialResolver::resolve) ?: ResolvedGregTechMaterial()
     }
+
+    val material: String get() = resolvedMaterial.name
+
+    val materialProperties: Set<String> get() = resolvedMaterial.properties
+
+    val materialFlags: Set<String> get() = resolvedMaterial.flags
 }

@@ -68,6 +68,17 @@ class GregTechMaterialResolverTest {
     }
 
     @Test
+    fun materialName_shouldAcceptStringRegistryName() {
+        val material = object {
+            fun getRegistryName(): String = "gregtech:steel"
+
+            fun getName(): String = "steel_by_name"
+        }
+
+        assertEquals("gregtech:steel", GregTechMaterialResolver.materialNameForTesting(material))
+    }
+
+    @Test
     fun materialName_shouldFallbackToGetNameWhenRegistryNameMissing() {
         val material = object {
             fun getName(): String = "steel"

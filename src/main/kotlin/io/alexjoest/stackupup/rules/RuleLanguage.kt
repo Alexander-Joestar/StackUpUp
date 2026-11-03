@@ -34,6 +34,8 @@ enum class CacheKeyStrategy {
 enum class RuleContextRequirement(val provider: RuleFieldContextProvider) {
     ORE_NAMES(RuleFieldContextProvider.ORE_NAMES),
     MATERIAL(RuleFieldContextProvider.MATERIAL),
+    MATERIAL_PROPERTY(RuleFieldContextProvider.MATERIAL_PROPERTIES),
+    MATERIAL_FLAG(RuleFieldContextProvider.MATERIAL_FLAGS),
 }
 
 /**
@@ -81,6 +83,22 @@ enum class RuleField(
         cacheKeyStrategy = CacheKeyStrategy.VALUE_CONTRIBUTED,
         cacheKeyExtractor = StackContext::material,
         matcherFactory = RuleFieldMatchers.string(StackContext::material, MissingValuePolicy.NEVER_MATCH),
+    ),
+    MATERIAL_PROPERTY(
+        FieldType.STRING_SET,
+        setOf("materialProperty"),
+        contextProviders = setOf(RuleFieldContextProvider.MATERIAL_PROPERTIES),
+        cacheKeyStrategy = CacheKeyStrategy.VALUE_CONTRIBUTED,
+        cacheKeyExtractor = { it.materialProperties.sorted().joinToString("\u0000") },
+        matcherFactory = RuleFieldMatchers.stringSet(StackContext::materialProperties, MissingValuePolicy.NEVER_MATCH),
+    ),
+    MATERIAL_FLAG(
+        FieldType.STRING_SET,
+        setOf("materialFlag"),
+        contextProviders = setOf(RuleFieldContextProvider.MATERIAL_FLAGS),
+        cacheKeyStrategy = CacheKeyStrategy.VALUE_CONTRIBUTED,
+        cacheKeyExtractor = { it.materialFlags.sorted().joinToString("\u0000") },
+        matcherFactory = RuleFieldMatchers.stringSet(StackContext::materialFlags, MissingValuePolicy.NEVER_MATCH),
     ),
     META(
         FieldType.NUMERIC,

@@ -52,6 +52,7 @@ class StackUpUp {
         // 迁移必须紧跟在 sync 之后：sync 会用 ConfigManager 缓存的内存模型整篇重写文件，
         // 放在它之前执行的迁移结果会被这次写盘还原。
         configFile()?.let { ConfigMigration.migrate(it, logger) }
+        StackUpUpConfig.refreshStackCountColors()
         StackLimitHooks.refreshInventoryStackLimitBlacklist()
     }
 

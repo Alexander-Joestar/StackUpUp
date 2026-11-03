@@ -22,8 +22,11 @@ object StackRenderHooks {
         return if (mc <= 2) 0.09375F else 0.125F / MathHelper.sqrt(mc - 1f)
     }
 
+    internal fun itemCountColor(stackCount: Int, altText: String?, color: Int): Int =
+        if (altText == null) StackCountTextLayout.colorForCount(stackCount) ?: color else color
+
     @JvmStatic
-    fun drawItemCountWithShadow(fr: FontRenderer, text: String, xIn: Float, yIn: Float, color: Int): Int {
+    fun drawItemCountWithShadow(fr: FontRenderer, text: String, xIn: Float, yIn: Float, color: Int, stackCount: Int, altText: String?): Int {
         if (text.isEmpty()) {
             return 0
         }
@@ -36,6 +39,7 @@ object StackRenderHooks {
         val yOffset = 6 + 3
 
         val result = StackCountTextLayout.abbreviate(fr, text, SLOT_MAX_WIDTH, false)
+        val drawColor = itemCountColor(stackCount, altText, color)
         val scaleDiff = result.scaleFactor
 
         val x = xIn - xOffset + 16 - (fr.getStringWidth(result.text) * scaleDiff)
@@ -45,7 +49,7 @@ object StackRenderHooks {
         GlStateManager.translate(x, y, 0.0f)
         GlStateManager.scale(scaleDiff, scaleDiff, 1f)
         GlStateManager.translate(-x, -y, 0.0f)
-        val i = fr.drawStringWithShadow(result.text, x, y, color)
+        val i = fr.drawStringWithShadow(result.text, x, y, drawColor)
         GlStateManager.popMatrix()
         return i
     }

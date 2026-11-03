@@ -75,14 +75,18 @@ internal object RuleFieldMatchers {
     fun string(selector: (StackContext) -> String, missingValuePolicy: MissingValuePolicy = MissingValuePolicy.EMPTY_VALUE): RuleFieldMatcherFactory =
         StringRuleFieldMatcherFactory(selector, missingValuePolicy)
 
-    fun stringSet(selector: (StackContext) -> Iterable<String>): RuleFieldMatcherFactory = RuleFieldMatcherFactory { operator, literal ->
-        operator.requireEqualityFor(FieldType.STRING_SET)
-        StringSetAnyMatcher(
-            selector = selector,
-            valueMatcher = RuleLiteralMatcherCompiler.compileStringMatcher(literal),
-            negate = operator == ComparisonOperator.NOT_EQUALS,
-        )
-    }
+    fun stringSet(selector: (StackContext) -> Iterable<String>): RuleFieldMatcherFactory = stringSet(selector, MissingValuePolicy.EMPTY_VALUE)
+
+    fun stringSet(selector: (StackContext) -> Iterable<String>, missingValuePolicy: MissingValuePolicy): RuleFieldMatcherFactory =
+        RuleFieldMatcherFactory { operator, literal ->
+            operator.requireEqualityFor(FieldType.STRING_SET)
+            StringSetAnyMatcher(
+                selector = selector,
+                valueMatcher = RuleLiteralMatcherCompiler.compileStringMatcher(literal),
+                negate = operator == ComparisonOperator.NOT_EQUALS,
+                missingValuePolicy = missingValuePolicy,
+            )
+        }
 
     fun numeric(selector: (StackContext) -> Int): RuleFieldMatcherFactory = RuleFieldMatcherFactory { operator, literal ->
         ComparisonFieldMatcher(operator, literal.toInt(), selector)

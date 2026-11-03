@@ -78,12 +78,24 @@ item = minecraft:egg -> *2
 | `type`              | `item` 或 `block`                                                                        | `=`、`!=`                       | 不是通用物品分类                                        |
 | `ore`               | 当前栈的矿物辞典名称集合                                                                 | `=`、`!=`                       | 集合中任意名称命中即视为等值命中                        |
 | `material`          | GT material resolver 返回的名称或 ID；优先 registry name，缺失时可能回退到 material name | `=`、`!=`                       | 只有成功解析出 material 时才有值                        |
+| `materialProperty`  | GT 材料拥有的 Property Key 名称集合                                                      | `=`、`!=`                       | 集合中任意名称命中；没有材料或未加载 GTCEu 时不命中      |
+| `materialFlag`      | GT 材料拥有的 Flag 名称集合                                                              | `=`、`!=`                       | 集合中任意名称命中；没有材料或未加载 GTCEu 时不命中      |
 | `meta` / `metadata` | ItemStack metadata 整数                                                                  | `=`、`!=`、`>`、`>=`、`<`、`<=` | `metadata` 是 `meta` 的别名                             |
 | `size`              | 规则上下文中的原始 `baseLimit` 整数                                                      | `=`、`!=`、`>`、`>=`、`<`、`<=` | 不是前面动作已经算出的结果                              |
 | `tab`               | 创造模式标签页 ID；没有标签页时为空                                                      | `=`、`!=`                       | 只匹配创造模式标签页 ID                                 |
 
 比较运算符的完整集合是 `=`、`!=`、`>`、`>=`、`<`、`<=`。字符串、item 和集合字段只应使用 `=` 或 `!=`；解析器虽然会接受其他符号，但这些字段的
 matcher 对排序比较返回不命中。数值字段 `meta` 和 `size` 才适合使用六种数值比较。
+
+`materialProperty` 与 `materialFlag` 分别匹配 GTCEu 材料的 Property Key 和 Flag 名称，字段名也接受 `material_property` 与 `material_flag`。例如：
+
+```su
+materialProperty = ingot -> 128
+materialFlag = generate_plate -> 256
+materialFlag in [generate_plate, flammable] -> 512
+```
+
+这些集合来自 GTCEu 材料对象；没有 GTCEu 或栈没有对应材料时，正比较和负比较都不命中。名称按 GTCEu 对象自身返回的名称匹配。
 
 列表写法对所有字段都使用等值 matcher：
 
@@ -172,7 +184,7 @@ mod = your_mod_id* -> 256
 
 `StackContentKey` 的键是 `(Item 引用, metadata)`，不是 `(itemId, metadata)`。`Item` 及其父类 `IForgeRegistryEntry.Impl` 未覆写 `equals`/`hashCode`，所以这里按 `Item` 实例身份区分；即使物品未注册，不同 `Item` 实例也不会共享缓存项。`ItemStack.count` 与 `NBTTagCompound` 不在该内容键中，因此同一 `Item` 实例、同一 metadata 的堆栈在数量或 NBT 改变时仍可复用内容缓存。
 
-该内容键与 `StackLimitService` 的规则求值缓存分开：`MATERIAL`/`TAB` 是 `VALUE_CONTRIBUTED` 字段，按规则需要时由 `StackLimitService` 的字段键承载其值，不属于 `StackContentKey`。规则快照或矿辞索引替换时会整体换用新的解析服务并清空对应缓存。
+该内容键与 `StackLimitService` 的规则求值缓存分开：`MATERIAL`、`MATERIAL_PROPERTY`、`MATERIAL_FLAG` 和 `TAB` 是 `VALUE_CONTRIBUTED` 字段，按规则需要时由 `StackLimitService` 的字段键承载其值，不属于 `StackContentKey`。规则快照或矿辞索引替换时会整体换用新的解析服务并清空对应缓存。
 
 **引号**可以包住 item 字面量或字段值：引号只改变词法边界，不改变值。引号内的空白和运算符符号按
 字面量内容处理，引号本身不进入值：
@@ -391,7 +403,7 @@ reload。直接编辑规则文件、修改 `.su` 或修改配置目录中的 `.s
 - 同一个 `RuleLineLoader` 输入批次内，规则解析遇到第一个错误后停止继续编译该批；错误前已经成功编译的规则仍会保留在报告中。
   `DslRuleSource.fromFiles` 会把纯 `.su` 文件合并到同一批，而 Markdown 文件分别处理。
 - `material` 只有在运行时成功解析出 material 时才有值；缺失值不会命中 `material = ...`、`material != ...` 或
-  `material in [...]`。
+  `material in [...]`。`materialProperty` 与 `materialFlag` 同样要求 GTCEu 返回对应集合，缺失时正负比较都不命中。
 - `ore = ...` 会检查 ore 名称集合中的任意元素；`ore != ...` 是对该命中判断取反，因此空集合也可能命中负比较。
 - 多冒号 ResourceLocation path 按 1.12.2 语义保持为完整 item ID pattern；旧 `:meta` 简写已移除，`@` 是唯一
   meta 语法，歧义已消除。

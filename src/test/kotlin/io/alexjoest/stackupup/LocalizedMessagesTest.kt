@@ -15,8 +15,7 @@ class LocalizedMessagesTest {
         val chinese = LocalizedMessages.tableFor("zh_cn")
         assertEquals(english.size, chinese.size)
         assertEquals(english.keys, chinese.keys)
-        // 结构检查：当前两份 lang 文件的已知键总数，防止任一侧漏键。
-        assertEquals(120, english.size)
+        assertEquals(126, english.size)
     }
 
     @Test
@@ -141,8 +140,6 @@ class LocalizedMessagesTest {
 
     @Test
     fun `格式化不依赖全局LanguageMap`() {
-        // 纯 JUnit 环境（无 Minecraft 启动、无客户端事件）下直接格式化，
-        // 证明服务端路径只依赖自有不可变译表。
         LocalizedMessages.initialize()
         assertEquals(
             "[pack.su] Line 7 failed to load: broken",

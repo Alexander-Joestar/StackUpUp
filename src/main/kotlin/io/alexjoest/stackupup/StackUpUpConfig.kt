@@ -15,6 +15,17 @@ object StackUpUpConfig {
             general.maxStackSize = value
         }
 
+    internal fun refreshStackCountColors() {
+        client.stackCountColorKRgb = parseStackCountColor("stackCountColorK", client.stackCountColorKHex)
+        client.stackCountColorMRgb = parseStackCountColor("stackCountColorM", client.stackCountColorMHex)
+        client.stackCountColorBRgb = parseStackCountColor("stackCountColorB", client.stackCountColorBHex)
+    }
+
+    private fun parseStackCountColor(name: String, value: String): Int {
+        require(value.length == 7 && value[0] == '#') { "client.$name must use #RRGGBB" }
+        return value.substring(1).toIntOrNull(16) ?: error("client.$name must use #RRGGBB")
+    }
+
     @JvmField
     @Config.Name("general")
     @Config.LangKey("${StackUpUpIds.CONFIG_LANG_ROOT}.general.name")
@@ -113,19 +124,31 @@ object StackUpUpConfig {
         var tooltipStackDisplayMode: TooltipStackDisplayMode = TooltipStackDisplayMode.ADVANCED
 
         @JvmField
-        @Config.Comment("Color used for stack counts from 1,000 to 999,999.")
+        @Config.Comment("RGB color for stack counts from 1,000 to 999,999, formatted as #RRGGBB.")
         @Config.LangKey("${StackUpUpIds.CONFIG_LANG_ROOT}.client.stackCountColorK.name")
-        var stackCountColorK: StackCountColor = StackCountColor.YELLOW
+        var stackCountColorKHex: String = "#FFFF55"
 
         @JvmField
-        @Config.Comment("Color used for stack counts from 1,000,000 to 999,999,999.")
+        @Config.Ignore
+        var stackCountColorKRgb: Int = 0xFFFF55
+
+        @JvmField
+        @Config.Comment("RGB color for stack counts from 1,000,000 to 999,999,999, formatted as #RRGGBB.")
         @Config.LangKey("${StackUpUpIds.CONFIG_LANG_ROOT}.client.stackCountColorM.name")
-        var stackCountColorM: StackCountColor = StackCountColor.CYAN
+        var stackCountColorMHex: String = "#55FFFF"
 
         @JvmField
-        @Config.Comment("Color used for stack counts from 1,000,000,000.")
+        @Config.Ignore
+        var stackCountColorMRgb: Int = 0x55FFFF
+
+        @JvmField
+        @Config.Comment("RGB color for stack counts from 1,000,000,000, formatted as #RRGGBB.")
         @Config.LangKey("${StackUpUpIds.CONFIG_LANG_ROOT}.client.stackCountColorB.name")
-        var stackCountColorB: StackCountColor = StackCountColor.LIGHT_PURPLE
+        var stackCountColorBHex: String = "#FF55FF"
+
+        @JvmField
+        @Config.Ignore
+        var stackCountColorBRgb: Int = 0xFF55FF
 
         @JvmField
         @Config.Comment("Minimum scale used when stack counts are squeezed into slot overlays.")
@@ -164,10 +187,4 @@ enum class TooltipStackDisplayMode {
     OFF,
     ALWAYS,
     ADVANCED,
-}
-
-enum class StackCountColor(val formattingCode: Char) {
-    YELLOW('e'),
-    CYAN('b'),
-    LIGHT_PURPLE('d'),
 }

@@ -1,8 +1,8 @@
 package io.alexjoest.stackupup.client
 
-import io.alexjoest.stackupup.StackCountColor
 import io.alexjoest.stackupup.StackUpUpConfig
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
 class StackCountTextLayoutTest {
@@ -71,34 +71,41 @@ class StackCountTextLayoutTest {
     }
 
     @Test
-    fun displayCount_shouldColorByMagnitudeWithoutChangingText() {
+    fun displayCount_shouldKeepTooltipTextUncoloredAndGrouped() {
         assertEquals("999", StackCountTextLayout.formatDisplayCount(999))
-        assertEquals("§e1,000§r", StackCountTextLayout.formatDisplayCount(1_000, "1,000"))
-        assertEquals("§e999K§r", StackCountTextLayout.formatDisplayCount(999_999, "999K"))
-        assertEquals("§b1M§r", StackCountTextLayout.formatDisplayCount(1_000_000, "1M"))
-        assertEquals("§b999M§r", StackCountTextLayout.formatDisplayCount(999_999_999, "999M"))
-        assertEquals("§d1B§r", StackCountTextLayout.formatDisplayCount(1_000_000_000, "1B"))
+        assertEquals("1,000", StackCountTextLayout.formatDisplayCount(1_000))
+        assertEquals("1,000,000", StackCountTextLayout.formatDisplayCount(1_000_000))
     }
 
     @Test
-    fun displayCount_shouldUseConfiguredColorForEachMagnitude() {
+    fun colorForCount_shouldParseConfiguredRgbByMagnitude() {
         val client = StackUpUpConfig.client
-        val originalK = client.stackCountColorK
-        val originalM = client.stackCountColorM
-        val originalB = client.stackCountColorB
+        val originalK = client.stackCountColorKHex
+        val originalM = client.stackCountColorMHex
+        val originalB = client.stackCountColorBHex
         try {
-            client.stackCountColorK = StackCountColor.CYAN
-            client.stackCountColorM = StackCountColor.LIGHT_PURPLE
-            client.stackCountColorB = StackCountColor.YELLOW
+            client.stackCountColorKHex = "#123456"
+            client.stackCountColorMHex = "#ABCDEF"
+            client.stackCountColorBHex = "#FEDCBA"
+            StackUpUpConfig.refreshStackCountColors()
 
-            assertEquals("§b1K§r", StackCountTextLayout.formatDisplayCount(1_000, "1K"))
-            assertEquals("§d1M§r", StackCountTextLayout.formatDisplayCount(1_000_000, "1M"))
-            assertEquals("§e1B§r", StackCountTextLayout.formatDisplayCount(1_000_000_000, "1B"))
-            assertEquals("999", StackCountTextLayout.formatDisplayCount(999))
+            assertEquals(0x123456, StackCountTextLayout.colorForCount(1_000))
+            assertEquals(0x123456, StackCountTextLayout.colorForCount(999_999))
+            assertEquals(0xABCDEF, StackCountTextLayout.colorForCount(1_000_000))
+            assertEquals(0xABCDEF, StackCountTextLayout.colorForCount(999_999_999))
+            assertEquals(0xFEDCBA, StackCountTextLayout.colorForCount(1_000_000_000))
+            assertNull(StackCountTextLayout.colorForCount(999))
         } finally {
-            client.stackCountColorK = originalK
-            client.stackCountColorM = originalM
-            client.stackCountColorB = originalB
+            client.stackCountColorKHex = originalK
+            client.stackCountColorMHex = originalM
+            client.stackCountColorBHex = originalB
+            StackUpUpConfig.refreshStackCountColors()
         }
+    }
+
+    @Test
+    fun countParser_shouldPreserveFormattedNumericCountsAndIgnoreAltText() {
+        assertEquals(1_024, StackCountTextLayout.parseCount("§a1024"))
+        assertNull(StackCountTextLayout.parseCount("§aCustom label"))
     }
 }

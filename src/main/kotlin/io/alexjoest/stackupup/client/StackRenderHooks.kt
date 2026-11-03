@@ -23,22 +23,24 @@ object StackRenderHooks {
     }
 
     @JvmStatic
-    fun drawItemCountWithShadow(fr: FontRenderer, text: String, xIn: Float, yIn: Float, color: Int): Int {
+    fun drawItemCountWithShadow(fr: FontRenderer, text: String, xIn: Float, yIn: Float, color: Int, stackCount: Int): Int {
         if (text.isEmpty()) {
             return 0
         }
 
-        val count = StackCountTextLayout.stripFormattingCodes(text).toIntOrNull()
-        val displayText = if (count == null) text else StackCountTextLayout.formatDisplayCount(count, text)
-
-        if (StackUpUpConfig.client.fontScaleMaximum >= 1.0 && StackCountTextLayout.getStringLenWithoutFmtCodes(displayText) <= 2) {
-            return fr.drawStringWithShadow(displayText, xIn, yIn, color)
+        if (StackUpUpConfig.client.fontScaleMaximum >= 1.0 && StackCountTextLayout.getStringLenWithoutFmtCodes(text) <= 2) {
+            return fr.drawStringWithShadow(text, xIn, yIn, color)
         }
 
-        val xOffset = 19 - 2 - fr.getStringWidth(displayText)
+        val xOffset = 19 - 2 - fr.getStringWidth(text)
         val yOffset = 6 + 3
 
-        val result = StackCountTextLayout.abbreviate(fr, displayText, SLOT_MAX_WIDTH, false)
+        val result = StackCountTextLayout.abbreviate(fr, text, SLOT_MAX_WIDTH, false)
+        val drawColor = if (result.numericCount == stackCount) {
+            StackCountTextLayout.colorForCount(result.numericCount) ?: color
+        } else {
+            color
+        }
         val scaleDiff = result.scaleFactor
 
         val x = xIn - xOffset + 16 - (fr.getStringWidth(result.text) * scaleDiff)
@@ -48,7 +50,7 @@ object StackRenderHooks {
         GlStateManager.translate(x, y, 0.0f)
         GlStateManager.scale(scaleDiff, scaleDiff, 1f)
         GlStateManager.translate(-x, -y, 0.0f)
-        val i = fr.drawStringWithShadow(result.text, x, y, color)
+        val i = fr.drawStringWithShadow(result.text, x, y, drawColor)
         GlStateManager.popMatrix()
         return i
     }

@@ -56,18 +56,15 @@ class ProxyClient : ProxyCommon() {
         )
 
         if (lines.emitExactCount) {
-            val groupedCount = StackCountTextLayout.formatGroupedCount(stackCount)
-            event.toolTip.add("x ${StackCountTextLayout.formatDisplayCount(stackCount, groupedCount)}")
+            event.toolTip.add("x ${StackCountTextLayout.formatDisplayCount(stackCount)}")
         }
 
         if (lines.emitStackCurrentMax) {
-            val count = event.itemStack.count
-            val maxCount = event.itemStack.maxStackSize
             event.toolTip.add(
                 I18n.format(
                     RuleMessageKey.TOOLTIP_CURRENT_MAX.translationKey,
-                    StackCountTextLayout.formatDisplayCount(count, StackCountTextLayout.formatGroupedCount(count)),
-                    StackCountTextLayout.formatDisplayCount(maxCount, StackCountTextLayout.formatGroupedCount(maxCount)),
+                    StackCountTextLayout.formatDisplayCount(event.itemStack.count),
+                    StackCountTextLayout.formatDisplayCount(event.itemStack.maxStackSize),
                 ),
             )
         }

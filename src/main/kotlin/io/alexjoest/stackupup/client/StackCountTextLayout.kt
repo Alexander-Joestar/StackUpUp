@@ -56,7 +56,13 @@ object StackCountTextLayout {
         CompactSegment(BILLION, Int.MAX_VALUE, TEN_MILLION, 'B', CompactStyle.TWO_DECIMALS),
     )
 
-    data class AbbreviationResult(val text: String, val scaleFactor: Float, val fits: Boolean, val abbreviated: Boolean)
+    data class AbbreviationResult(
+        val text: String,
+        val scaleFactor: Float,
+        val fits: Boolean,
+        val abbreviated: Boolean,
+        val numericCount: Int? = null,
+    )
 
     @JvmStatic
     fun getStringLenWithoutFmtCodes(count: String): Int {
@@ -77,8 +83,9 @@ object StackCountTextLayout {
     @JvmStatic
     fun abbreviate(fr: FontRenderer, countIn: String, maxWidth: Int, justCheckAbbreviation: Boolean): AbbreviationResult {
         val (leadingFormatCodes, visibleCount) = splitLeadingFormatting(countIn)
-        val numericCount = stripFormattingCodes(visibleCount)
+        val numericCount = parseCount(visibleCount)
         val result = abbreviateInner(fr, visibleCount, numericCount, maxWidth, justCheckAbbreviation)
+            .copy(numericCount = numericCount)
 
         if (leadingFormatCodes.isNotEmpty()) {
             return result.copy(text = leadingFormatCodes + result.text)
@@ -87,11 +94,10 @@ object StackCountTextLayout {
         return result
     }
 
-    private fun abbreviateInner(fr: FontRenderer, count: String, numericCount: String, maxWidth: Int, justCheckAbbreviation: Boolean): AbbreviationResult {
-        val countI = numericCount.toIntOrNull() ?: -1
+    private fun abbreviateInner(fr: FontRenderer, count: String, countI: Int?, maxWidth: Int, justCheckAbbreviation: Boolean): AbbreviationResult {
         val maxScaleFactor = requireNotNull(StackUpUp.proxy).getCurrentScaleFactor()
 
-        if (countI < 0) {
+        if (countI == null || countI < 0) {
             return tryFitString(fr, maxWidth, count, count, maxScaleFactor, false)
         }
 
@@ -186,14 +192,19 @@ object StackCountTextLayout {
     internal fun formatCappedCount(countI: Int): String = formatCompactCount(countI, cappedSegments)
 
     @JvmStatic
-    fun formatDisplayCount(countI: Int, text: String = countI.toString()): String {
-        val color = when {
-            countI < THOUSAND -> return text
-            countI < MILLION -> StackUpUpConfig.client.stackCountColorK
-            countI < BILLION -> StackUpUpConfig.client.stackCountColorM
-            else -> StackUpUpConfig.client.stackCountColorB
+    fun formatDisplayCount(countI: Int): String = formatGroupedCount(countI)
+
+    internal fun colorForCount(countI: Int?): Int? {
+        val count = countI ?: return null
+        if (count < THOUSAND) {
+            return null
         }
-        return "§${color.formattingCode}$text§r"
+
+        return when {
+            count < MILLION -> StackUpUpConfig.client.stackCountColorKRgb
+            count < BILLION -> StackUpUpConfig.client.stackCountColorMRgb
+            else -> StackUpUpConfig.client.stackCountColorBRgb
+        }
     }
 
     internal fun formatGroupedCount(countI: Int): String {
@@ -229,6 +240,8 @@ object StackCountTextLayout {
             }
         }
     }
+
+    internal fun parseCount(text: String): Int? = stripFormattingCodes(text).toIntOrNull()
 
     internal fun floorToMostSignificantDigit(value: Int): Int {
         if (value < DECIMAL_RADIX) {

@@ -56,13 +56,7 @@ object StackCountTextLayout {
         CompactSegment(BILLION, Int.MAX_VALUE, TEN_MILLION, 'B', CompactStyle.TWO_DECIMALS),
     )
 
-    data class AbbreviationResult(
-        val text: String,
-        val scaleFactor: Float,
-        val fits: Boolean,
-        val abbreviated: Boolean,
-        val numericCount: Int? = null,
-    )
+    data class AbbreviationResult(val text: String, val scaleFactor: Float, val fits: Boolean, val abbreviated: Boolean, val numericCount: Int? = null)
 
     @JvmStatic
     fun getStringLenWithoutFmtCodes(count: String): Int {

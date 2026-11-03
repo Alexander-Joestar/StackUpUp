@@ -28,14 +28,17 @@ object StackRenderHooks {
             return 0
         }
 
-        if (StackUpUpConfig.client.fontScaleMaximum >= 1.0 && StackCountTextLayout.getStringLenWithoutFmtCodes(text) <= 2) {
-            return fr.drawStringWithShadow(text, xIn, yIn, color)
+        val count = StackCountTextLayout.stripFormattingCodes(text).toIntOrNull()
+        val displayText = if (count == null) text else StackCountTextLayout.formatDisplayCount(count, text)
+
+        if (StackUpUpConfig.client.fontScaleMaximum >= 1.0 && StackCountTextLayout.getStringLenWithoutFmtCodes(displayText) <= 2) {
+            return fr.drawStringWithShadow(displayText, xIn, yIn, color)
         }
 
-        val xOffset = 19 - 2 - fr.getStringWidth(text)
+        val xOffset = 19 - 2 - fr.getStringWidth(displayText)
         val yOffset = 6 + 3
 
-        val result = StackCountTextLayout.abbreviate(fr, text, SLOT_MAX_WIDTH, false)
+        val result = StackCountTextLayout.abbreviate(fr, displayText, SLOT_MAX_WIDTH, false)
         val scaleDiff = result.scaleFactor
 
         val x = xIn - xOffset + 16 - (fr.getStringWidth(result.text) * scaleDiff)

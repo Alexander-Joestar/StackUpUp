@@ -113,6 +113,21 @@ object StackUpUpConfig {
         var tooltipStackDisplayMode: TooltipStackDisplayMode = TooltipStackDisplayMode.ADVANCED
 
         @JvmField
+        @Config.Comment("Color used for stack counts from 1,000 to 999,999.")
+        @Config.LangKey("${StackUpUpIds.CONFIG_LANG_ROOT}.client.stackCountColorK.name")
+        var stackCountColorK: StackCountColor = StackCountColor.YELLOW
+
+        @JvmField
+        @Config.Comment("Color used for stack counts from 1,000,000 to 999,999,999.")
+        @Config.LangKey("${StackUpUpIds.CONFIG_LANG_ROOT}.client.stackCountColorM.name")
+        var stackCountColorM: StackCountColor = StackCountColor.CYAN
+
+        @JvmField
+        @Config.Comment("Color used for stack counts from 1,000,000,000.")
+        @Config.LangKey("${StackUpUpIds.CONFIG_LANG_ROOT}.client.stackCountColorB.name")
+        var stackCountColorB: StackCountColor = StackCountColor.LIGHT_PURPLE
+
+        @JvmField
         @Config.Comment("Minimum scale used when stack counts are squeezed into slot overlays.")
         @Config.LangKey("${StackUpUpIds.CONFIG_LANG_ROOT}.client.fontScaleMinimum.name")
         @Config.RangeDouble(min = 0.0, max = 1.0)
@@ -149,4 +164,10 @@ enum class TooltipStackDisplayMode {
     OFF,
     ALWAYS,
     ADVANCED,
+}
+
+enum class StackCountColor(val formattingCode: Char) {
+    YELLOW('e'),
+    CYAN('b'),
+    LIGHT_PURPLE('d'),
 }

@@ -1,5 +1,7 @@
 package io.alexjoest.stackupup.client
 
+import io.alexjoest.stackupup.StackCountColor
+import io.alexjoest.stackupup.StackUpUpConfig
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
@@ -66,5 +68,37 @@ class StackCountTextLayoutTest {
         assertEquals("-1,024", StackCountTextLayout.formatGroupedCount(-1024))
         assertEquals("-2,147,483,648", StackCountTextLayout.formatGroupedCount(Int.MIN_VALUE))
         assertEquals("2,147,483,647", StackCountTextLayout.formatGroupedCount(Int.MAX_VALUE))
+    }
+
+    @Test
+    fun displayCount_shouldColorByMagnitudeWithoutChangingText() {
+        assertEquals("999", StackCountTextLayout.formatDisplayCount(999))
+        assertEquals("§e1,000§r", StackCountTextLayout.formatDisplayCount(1_000, "1,000"))
+        assertEquals("§e999K§r", StackCountTextLayout.formatDisplayCount(999_999, "999K"))
+        assertEquals("§b1M§r", StackCountTextLayout.formatDisplayCount(1_000_000, "1M"))
+        assertEquals("§b999M§r", StackCountTextLayout.formatDisplayCount(999_999_999, "999M"))
+        assertEquals("§d1B§r", StackCountTextLayout.formatDisplayCount(1_000_000_000, "1B"))
+    }
+
+    @Test
+    fun displayCount_shouldUseConfiguredColorForEachMagnitude() {
+        val client = StackUpUpConfig.client
+        val originalK = client.stackCountColorK
+        val originalM = client.stackCountColorM
+        val originalB = client.stackCountColorB
+        try {
+            client.stackCountColorK = StackCountColor.CYAN
+            client.stackCountColorM = StackCountColor.LIGHT_PURPLE
+            client.stackCountColorB = StackCountColor.YELLOW
+
+            assertEquals("§b1K§r", StackCountTextLayout.formatDisplayCount(1_000, "1K"))
+            assertEquals("§d1M§r", StackCountTextLayout.formatDisplayCount(1_000_000, "1M"))
+            assertEquals("§e1B§r", StackCountTextLayout.formatDisplayCount(1_000_000_000, "1B"))
+            assertEquals("999", StackCountTextLayout.formatDisplayCount(999))
+        } finally {
+            client.stackCountColorK = originalK
+            client.stackCountColorM = originalM
+            client.stackCountColorB = originalB
+        }
     }
 }

@@ -185,6 +185,17 @@ object StackCountTextLayout {
 
     internal fun formatCappedCount(countI: Int): String = formatCompactCount(countI, cappedSegments)
 
+    @JvmStatic
+    fun formatDisplayCount(countI: Int, text: String = countI.toString()): String {
+        val color = when {
+            countI < THOUSAND -> return text
+            countI < MILLION -> StackUpUpConfig.client.stackCountColorK
+            countI < BILLION -> StackUpUpConfig.client.stackCountColorM
+            else -> StackUpUpConfig.client.stackCountColorB
+        }
+        return "§${color.formattingCode}$text§r"
+    }
+
     internal fun formatGroupedCount(countI: Int): String {
         val digits = countI.toString()
         val firstDigitIndex = if (digits[0] == '-') 1 else 0
